@@ -1,0 +1,24 @@
+.voice {
+  padding: 10px 12px 2px;
+  border-top: 2px solid var(--line);
+  font: 700 14px/1.4 var(--font);
+  color: var(--ink);
+  text-align: center;
+}
+.voice [role=status] { max-height: 4.2em; overflow: auto; overflow-wrap: anywhere; }
+.voice-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 8px; }
+.voice-actions button {
+  background: var(--panel);
+  color: var(--ink);
+  border: 2px solid var(--line);
+  border-radius: var(--r-pill);
+  padding: 0 10px;
+  min-height: 38px;
+  font: 800 13px var(--font);
+  cursor: pointer;
+}
+.voice-actions button:last-child { background: var(--paper-deep); }
+.voice-actions button:hover:enabled { border-color: var(--meadow); }
+.voice-actions button:disabled { opacity: .55; cursor: default; }
+.composer .voice-start { padding: 0 12px; }
+.voice .pulse { display: inline-block; }

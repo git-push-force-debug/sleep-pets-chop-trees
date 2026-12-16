@@ -98,8 +98,10 @@ export function useChat(enabled: boolean): Chat {
     return () => clearInterval(timer);
   }, [sessionId, status]);
 
+  const sendingMessage = useRef(false);
   const send = useCallback(async (text: string) => {
-    if (!sessionId) return;
+    if (!sessionId || sendingMessage.current) return;
+    sendingMessage.current = true;
     dispatch({ type: 'sending' });
     try {
       const res = await api<{ messages: ChatMessage[] }>(`/chat/sessions/${sessionId}/messages`, { method: 'POST', body: { text, lang: currentLang() } });
@@ -110,6 +112,8 @@ export function useChat(enabled: boolean): Chat {
         if (full) dispatch({ type: 'loaded', session: full.session, messages: full.messages });
       }
       fail(error);
+    } finally {
+      sendingMessage.current = false;
     }
   }, [sessionId]);
 

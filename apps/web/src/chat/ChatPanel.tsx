@@ -1,3 +1,4 @@
+import { VoiceChat } from './voice/VoiceChat.tsx';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ticketLabel, type ChatMessage } from '../../../../packages/shared/src/api.ts';
@@ -177,6 +178,7 @@ function Message({ m, chat, animate, latest, onHandoff }: { m: ChatMessage; chat
 
 export function ChatPanel({ chat, onClose, variant = 'sheet', handoffSignal = 0 }: { chat: Chat; onClose?: () => void; variant?: 'sheet' | 'page'; handoffSignal?: number }) {
   const { session, messages, sending, error, ready, fresh } = chat.state;
+  const [voice, setVoice] = useState(false);
   const [text, setText] = useState('');
   const [askingPerson, setAskingPerson] = useState(false);
   const [toast, setToast] = useState(false);
@@ -188,6 +190,10 @@ export function ChatPanel({ chat, onClose, variant = 'sheet', handoffSignal = 0 
   const starters = lang === 'zh' ? (s?.starterQuestionsZh?.length ? s.starterQuestionsZh : ZH_DEFAULTS.starterQuestions) : s?.starterQuestions ?? t.starters;
   const resolved = session?.status === 'resolved';
   const withPerson = session?.status === 'waiting_human' || session?.status === 'human';
+  const canTalk = ready && session?.status === 'bot' && !session.botPaused && !askingPerson;
+  useEffect(() => {
+    if (!canTalk) setVoice(false);
+  }, [canTalk]);
   const agentCount = messages.filter((m) => m.role === 'agent').length;
   const seenAgents = useRef(agentCount);
   const agentName = [...messages].reverse().find((m) => m.role === 'agent')?.agentName;
@@ -288,6 +294,7 @@ export function ChatPanel({ chat, onClose, variant = 'sheet', handoffSignal = 0 
 
       {error && <p className="chat-error" role="alert">{error}</p>}
 
+      {voice && canTalk && <VoiceChat key={session.id + lang} chat={chat} end={() => setVoice(false)} />}
       <form className="composer" onSubmit={submit}>
         <label htmlFor={`msg-${variant}`} className="spct-sr-only">{t.messagePip}</label>
         <input
@@ -299,6 +306,15 @@ export function ChatPanel({ chat, onClose, variant = 'sheet', handoffSignal = 0 
           disabled={resolved || !ready}
           autoComplete="off"
         />
+        {canTalk && !voice && (
+          <button className="mini-pill voice-start" type="button" disabled={sending} onClick={() => setVoice(true)}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" aria-hidden="true">
+              <rect x="9" y="2" width="6" height="13" rx="3" />
+              <path d="M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6" />
+            </svg>
+            {lang === 'zh' ? '语音' : 'Voice'}
+          </button>
+        )}
         <motion.button type="submit" className="send-btn" aria-label={t.send} disabled={resolved || !text.trim() || sending} whileTap={reduced ? undefined : { scale: 0.9 }}>
           <SendIcon />
         </motion.button>

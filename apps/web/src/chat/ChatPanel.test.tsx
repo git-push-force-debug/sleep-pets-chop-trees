@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatMessage, ChatSession } from '../../../../packages/shared/src/api.ts';
 import { initialChat } from './chatReducer.ts';
@@ -132,5 +132,98 @@ describe('ChatPanel', () => {
     expect(chat.resolve).toHaveBeenCalledWith(false);
     fireEvent.click(screen.getByRole('button', { name: "Yes, it's solved" }));
     expect(chat.resolve).toHaveBeenCalledWith(true);
+  });
+});
+
+describe('Voice chat', () => {
+  let mic: Mic;
+  class Mic {
+    start() { mic = this; }
+    abort = vi.fn();
+    onresult!: (event: unknown) => void;
+    onend!: () => void;
+    onerror!: (event: { error: string }) => void;
+    say(transcript: string, isFinal: boolean) {
+      this.onresult({ results: [{ 0: { transcript }, isFinal }] });
+    }
+  }
+  const audio = { speak: vi.fn(), cancel: vi.fn() };
+  const tap = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal('webkitSpeechRecognition', Mic);
+    vi.stubGlobal('speechSynthesis', audio);
+    vi.stubGlobal('SpeechSynthesisUtterance', class {
+      constructor(public text: string) {}
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  });
+
+  it('submits just the final turn once, reads new answers once, and resumes after playback', () => {
+    const chat = fakeChat();
+    const view = render(<ChatPanel chat={chat} />);
+    tap('Voice');
+    vi.advanceTimersByTime(400);
+    const first = mic;
+    act(() => mic.say('How do', false));
+    expect(screen.getByText('How do')).toBeTruthy();
+    expect(chat.send).not.toHaveBeenCalled();
+    act(() => {
+      mic.say('How do I chop?', true);
+      mic.onend();
+      mic.onend();
+    });
+    expect(chat.send).toHaveBeenCalledTimes(1);
+    expect(chat.send).toHaveBeenCalledWith('How do I chop?');
+    const answer = msg({ role: 'bot', content: 'Use **your axe**.' });
+    chat.state.messages = [answer];
+    view.rerender(<ChatPanel chat={chat} />);
+    chat.state.messages = [{ ...answer }];
+    view.rerender(<ChatPanel chat={chat} />);
+    expect(audio.speak).toHaveBeenCalledTimes(1);
+    const line = audio.speak.mock.calls[0]![0];
+    expect(line.text).toBe('Use your axe.');
+    vi.advanceTimersByTime(500);
+    expect(mic).toBe(first);
+    act(() => line.onend());
+    vi.advanceTimersByTime(400);
+    expect(mic).not.toBe(first);
+    tap('Replay');
+    expect(mic.abort).toHaveBeenCalled();
+    tap('Interrupt');
+    expect(audio.cancel).toHaveBeenCalled();
+    tap('End voice');
+    expect(screen.getByText(answer.content)).toBeTruthy();
+  });
+
+  it('ignores late results on mute and lets the player recover from permission errors', () => {
+    const chat = fakeChat();
+    render(<ChatPanel chat={chat} />);
+    tap('Voice');
+    vi.advanceTimersByTime(400);
+    tap('Mute');
+    mic.say('late', true);
+    mic.onend();
+    expect(chat.send).not.toHaveBeenCalled();
+    tap('Unmute');
+    vi.advanceTimersByTime(400);
+    act(() => mic.onerror({ error: 'not-allowed' }));
+    expect(screen.getByText(/allow access/)).toBeTruthy();
+    tap('Try again');
+    vi.advanceTimersByTime(400);
+    act(() => mic.onerror({ error: 'network' }));
+    expect(screen.getByText(/network/)).toBeTruthy();
+  });
+
+  it('keeps typing available without recognition', () => {
+    vi.stubGlobal('webkitSpeechRecognition', undefined);
+    render(<ChatPanel chat={fakeChat()} />);
+    tap('Voice');
+    expect(screen.getByText(/keep typing/)).toBeTruthy();
+    expect(screen.getByRole('textbox').hasAttribute('disabled')).toBe(false);
   });
 });

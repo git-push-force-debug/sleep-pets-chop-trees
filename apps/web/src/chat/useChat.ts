@@ -15,10 +15,17 @@ export interface HandoffForm {
   summary: string;
 }
 
+// Each voice turn owns its playback and can be stopped independently.
+interface VoiceTurn {
+  signal: AbortSignal;
+  speak(text: string): void;
+  finish(message: ChatMessage): void;
+}
+
 export interface Chat {
   state: ChatState & { fresh: string[] };
   settings: PublicSettings | null;
-  send(text: string): Promise<void>;
+  send(text: string, voice?: VoiceTurn): Promise<void>;
   handoff(form: HandoffForm): Promise<boolean>;
   startNew(): Promise<void>;
   feedback(messageId: string, value: 1 | -1): Promise<void>;
@@ -98,22 +105,34 @@ export function useChat(enabled: boolean): Chat {
     return () => clearInterval(timer);
   }, [sessionId, status]);
 
-  const sendingMessage = useRef(false);
-  const send = useCallback(async (text: string) => {
-    if (!sessionId || sendingMessage.current) return;
-    sendingMessage.current = true;
+  const pending = useRef<AbortSignal | null>(null);
+  const send = useCallback(async (text: string, voice?: VoiceTurn) => {
+    if (!sessionId || (pending.current && !pending.current.aborted)) return;
+    const signal = voice?.signal ?? new AbortController().signal;
+    pending.current = signal;
     dispatch({ type: 'sending' });
     try {
-      const res = await api<{ messages: ChatMessage[] }>(`/chat/sessions/${sessionId}/messages`, { method: 'POST', body: { text, lang: currentLang() } });
+      const res = await api<{ messages: ChatMessage[] }>(`/chat/sessions/${sessionId}/messages`, {
+        method: 'POST', body: { text, lang: currentLang(), voice: !!voice },
+        signal, onVoice: voice?.speak,
+      });
+      if (signal.aborted) return;
       dispatch({ type: 'sent', messages: res.messages });
+      const answer = res.messages.find(m => m.role === 'bot');
+      if (answer) voice?.finish(answer);
     } catch (error) {
+      if (signal.aborted) return;
       if (error instanceof ApiError && error.status === 409) {
         const full = await api<{ session: ChatSession; messages: ChatMessage[] }>(`/chat/sessions/${sessionId}`).catch(() => null);
         if (full) dispatch({ type: 'loaded', session: full.session, messages: full.messages });
       }
       fail(error);
     } finally {
-      sendingMessage.current = false;
+      // An interrupted request must never clear the next question's busy state.
+      if (pending.current === signal) {
+        pending.current = null;
+        if (signal.aborted) dispatch({ type: 'sent', messages: [] });
+      }
     }
   }, [sessionId]);
 

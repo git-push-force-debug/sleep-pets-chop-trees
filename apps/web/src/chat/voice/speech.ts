@@ -57,10 +57,49 @@ export function listen(lang: string, show: (text: string) => void, send: (text: 
   }
 }
 
-export function speak(text: string, lang: string, done: () => void, fail: () => void) {
-  const plain = text.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*#`~]/g, '').replace(/\s*\|\s*/g, ', ');
-  // Short phrases avoid long utterances stalling in some speech engines.
-  const parts = plain.match(/.{1,150}(?:[.!?。！？]|\s|$)|.{1,150}/gu) ?? [];
+// Keep formatting on the card. Let the selected voice pronounce the digits.
+export function plainText(text: string, zh: boolean) {
+  return text
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/https?:\/\/\S+|\p{Extended_Pictographic}|\uFE0F/gu, '')
+    .replace(/^\s*(?:[-•]|\d+[.)])\s+/gm, '')
+    .replace(/[*#`~_]/g, '')
+    .replace(/\s*\|\s*/g, ', ')
+    .replace(/(\d),(?=\d{3}\b)/g, '$1')
+    .replace(/\$([\d.]*\d)(?:\s+cash\b)?/gi, zh ? '$1 现金' : '$1 cash')
+    .replace(/(\d+(?:\.\d+)?)%/g, zh ? '百分之$1' : '$1 percent')
+    .replace(/\b[x×](\d+(?:\.\d+)?)\b|\b(\d+(?:\.\d+)?)[x×]\b/gi, zh ? '$1$2 倍' : '$1$2 times')
+    .replace(/(\d+)\/(\d+)/g, zh ? '$2 中的 $1' : '$1 out of $2')
+    .replace(/(\d)[–-](?=\d)/g, zh ? '$1 到 ' : '$1 to ')
+    .replace(/&/g, zh ? '和' : ' and ')
+    .replace(/\+(?=\d)/g, zh ? '额外 ' : 'an extra ')
+    .replace(/\s+/g, ' ').trim();
+}
+
+// Older conversations have no spoken field. Only use their opening paragraph.
+export function shortAnswer(text: string, zh: boolean) {
+  const plain = plainText(text.split('\n')[0] ?? '', zh);
+  const sentences = new Intl.Segmenter(zh ? 'zh' : 'en', { granularity: 'sentence' });
+  let result = '';
+  for (const { segment } of sentences.segment(plain)) {
+    if (result && (result + segment).trim().split(/\s+/).length > 40) break;
+    if ((result + segment).length > (zh ? 100 : 270)) break;
+    result += segment;
+    if ((result.match(/[.!?。！？](?=\s|$)|[。！？]/g)?.length ?? 0) >= 3) break;
+  }
+  return result.trim() || (zh ? '详细信息在回答里。' : 'I’ve put the details in the answer.');
+}
+
+export type Choice = { name: string; rate: number; pitch: number };
+
+export function speak(text: string, lang: string, choice: Choice, done: () => void, fail: () => void) {
+  const synth = window.speechSynthesis;
+  const voice = synth.getVoices?.().find(v => v.name === choice.name && v.lang.startsWith(lang.slice(0, 2)));
+  const plain = plainText(text, lang === 'zh-CN');
+  // Preserve sentence rhythm and only split unusually long sentences at a pause.
+  const sentences = new Intl.Segmenter(lang, { granularity: 'sentence' });
+  const parts = Array.from(sentences.segment(plain), item => item.segment.trim())
+    .flatMap(line => line.match(/.{1,180}(?:[,，、]\s*|\s|$)|.{1,180}/gu) ?? []);
   let active = true;
   function next() {
     if (!active) return;
@@ -68,10 +107,13 @@ export function speak(text: string, lang: string, done: () => void, fail: () => 
     if (!part) return done();
     try {
       const line = new SpeechSynthesisUtterance(part);
-      line.lang = lang;
+      if (voice) line.voice = voice;
+      line.lang = voice?.lang ?? lang;
+      line.rate = choice.rate;
+      line.pitch = choice.pitch;
       line.onend = next;
       line.onerror = () => { if (active) fail(); };
-      window.speechSynthesis.speak(line);
+      synth.speak(line);
     } catch {
       fail();
     }
@@ -79,6 +121,6 @@ export function speak(text: string, lang: string, done: () => void, fail: () => 
   next();
   return () => {
     active = false;
-    window.speechSynthesis.cancel();
+    synth.cancel();
   };
 }

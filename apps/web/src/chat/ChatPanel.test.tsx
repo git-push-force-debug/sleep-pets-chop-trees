@@ -178,8 +178,11 @@ describe('Voice chat', () => {
       mic.onend();
     });
     expect(chat.send).toHaveBeenCalledTimes(1);
-    expect(chat.send).toHaveBeenCalledWith('How do I chop?');
+    expect(chat.send).toHaveBeenCalledWith('How do I chop?', expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    const turn = vi.mocked(chat.send).mock.calls[0]![1]!;
     const answer = msg({ role: 'bot', content: 'Use **your axe**.' });
+    act(() => turn.speak('Use **your axe**.'));
+    act(() => turn.finish(answer));
     chat.state.messages = [answer];
     view.rerender(<ChatPanel chat={chat} />);
     chat.state.messages = [{ ...answer }];
@@ -225,5 +228,62 @@ describe('Voice chat', () => {
     tap('Voice');
     expect(screen.getByText(/keep typing/)).toBeTruthy();
     expect(screen.getByRole('textbox').hasAttribute('disabled')).toBe(false);
+  });
+
+  it('keeps cards silent, opens the full transcript on demand, and cancels a late reply', () => {
+    const chat = fakeChat();
+    const view = render(<ChatPanel chat={chat} />);
+    tap('Voice');
+    vi.advanceTimersByTime(400);
+    act(() => { mic.say('What is rebirth?', true); mic.onend(); });
+    const turn = vi.mocked(chat.send).mock.calls[0]![1]!;
+    chat.state.sending = true;
+    view.rerender(<ChatPanel chat={chat} />);
+    expect(document.querySelector('.thinking-card')).toBeNull();
+    expect(screen.queryByText(/thinking|searching the guide/i)).toBeNull();
+    act(() => turn.speak('Check your menu.'));
+    tap('Interrupt');
+    expect(turn.signal.aborted).toBe(true);
+    act(() => turn.speak('Do not play this.'));
+    expect(audio.speak).toHaveBeenCalledTimes(1);
+    chat.state.sending = false;
+    chat.state.messages = [msg({ role: 'bot', content: 'Stage 1 | $280,000' })];
+    view.rerender(<ChatPanel chat={chat} />);
+    tap('View answer');
+    expect(screen.getByText('Stage 1 | $280,000')).toBeTruthy();
+    tap('Back to Pip');
+    tap('Read more');
+    expect(audio.speak.mock.calls.at(-1)![0].text).toContain('280000 cash');
+  });
+
+  it('handles small talk, replay and goodbye without making requests', () => {
+    const chat = fakeChat();
+    render(<ChatPanel chat={chat} />);
+    tap('Voice');
+    for (const phrase of ['Hey Pip!', 'Repeat that', 'Goodbye']) {
+      vi.advanceTimersByTime(400);
+      act(() => { mic.say(phrase, true); mic.onend(); });
+      if (phrase !== 'Goodbye') act(() => audio.speak.mock.calls.at(-1)![0].onend());
+    }
+    expect(audio.speak).toHaveBeenCalledTimes(2);
+    expect(chat.send).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Voice' })).toBeTruthy();
+  });
+
+  it('previews a chosen voice and remembers its speed', () => {
+    vi.stubGlobal('speechSynthesis', { ...audio, getVoices: () => [{ name: 'Test', lang: 'en-US', voiceURI: 'test' }] });
+    render(<ChatPanel chat={fakeChat()} />);
+    tap('Voice');
+    tap('Voice settings');
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Test' } });
+    fireEvent.change(screen.getAllByRole('slider')[0]!, { target: { value: '0.9' } });
+    tap('Preview');
+    expect(audio.speak.mock.calls.at(-1)![0]).toMatchObject({ rate: 0.9, voice: { name: 'Test' } });
+    tap('Done');
+    tap('End voice');
+    tap('Voice');
+    tap('Voice settings');
+    expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('Test');
+    localStorage.removeItem('pip-voice-en-US');
   });
 });

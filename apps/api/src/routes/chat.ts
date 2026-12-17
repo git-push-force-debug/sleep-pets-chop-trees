@@ -149,7 +149,10 @@ export function registerChatRoutes(app: FastifyInstance, deps: Deps) {
       if (streaming || reply.raw.destroyed) return;
       streaming = true;
       reply.hijack();
-      reply.raw.writeHead(200, { ...reply.getHeaders(), 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' });
+      for (const [key, value] of Object.entries(reply.getHeaders())) {
+        if (value !== undefined) reply.raw.setHeader(key, value);
+      }
+      reply.raw.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' });
       reply.raw.write(JSON.stringify({ spoken }) + '\n');
     }
 

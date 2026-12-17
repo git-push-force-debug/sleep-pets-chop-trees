@@ -199,3 +199,22 @@ describe('chat in Chinese', () => {
     expect(bot.reply.blocks[1]).toEqual({ type: 'handoff', reason: '团队成员可以帮你。' });
   });
 });
+
+it('streams a sourced spoken answer once and keeps the full visual reply for history', async () => {
+  const { app, sessionId, deps, messages } = await setup();
+  const start = { answer_found: true, intent: 'game_question', used_section_ids: ['rebirth'], spoken: 'Open Rebirth.' };
+  deps.gemini.generate = vi.fn(async (_system, _contents, parse, preview) => {
+    preview({ ...start, used_section_ids: ['unknown'] });
+    preview(start);
+    preview(start);
+    return parse({ ...start, blocks: [{ type: 'text', markdown: 'Full instructions' }], suggestions: [] });
+  });
+  const response = await app.inject({ method: 'POST', url: `/chat/sessions/${sessionId}/messages`, headers: auth(),
+    payload: { text: 'How do I rebirth?', voice: true } });
+  const lines = response.body.trim().split('\n').map(line => JSON.parse(line));
+  expect(lines).toHaveLength(2);
+  expect(lines[0]).toEqual({ spoken: start.spoken });
+  expect(lines[1].messages[1].reply.sources[0].url).toContain('#rebirth');
+  expect(messages[1]?.reply?.spoken).toBe(start.spoken);
+  expect(messages[1]?.content).toBe('Full instructions');
+});

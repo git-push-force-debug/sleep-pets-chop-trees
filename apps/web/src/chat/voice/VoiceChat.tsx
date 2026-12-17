@@ -76,7 +76,7 @@ export function VoiceChat({ chat, end, children }: Props) {
       </div>
     ) : details ? children(async text => { if (!sending) { v.interrupt(); v.ask(text); } }) : (
       <div className="voice voice-stage">
-        <button className="voice-pip" ref={v.wave} aria-label={v.busy ? (zh ? '点按打断' : 'Tap Pip to interrupt') : mute}
+        <button className="voice-pip" ref={v.wave} aria-label={v.busy ? (zh ? '点按打断' : 'Tap Pip to interrupt') : (zh ? '切换麦克风' : 'Toggle microphone')}
           onClick={v.busy ? v.interrupt : v.toggleMute} data-mode={v.reading ? 'speak' : sending ? 'pause' : v.muted || v.problem || error ? 'off' : 'listen'}>
           <img alt="" src="/art/v2/pip-headset.webp" />
           <span aria-hidden="true">{[12, 21, 34, 20, 43, 29, 16, 33, 14].map((height, i) =>

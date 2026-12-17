@@ -9,3 +9,12 @@ coverage/
 .superpowers/
 .deploy/
 .tmp/
+
+# Local game assets and presentation materials
+/design/audio/AdrenalineEscape_loud.mp3
+/design/audio/AnimalEscaped_sad.mp3
+/design/loading/sleep-pets-loading-v1.png
+/design/starter-pack/starter-pack-icon.png
+/docs/presentation-script.md
+/docs/video/narration.md
+/docs/video/pip-demo-2min.mp4

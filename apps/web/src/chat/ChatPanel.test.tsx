@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatMessage, ChatSession } from '../../../../packages/shared/src/api.ts';
+import { meter, plainText, shortAnswer } from './voice/speech.ts';
 import { initialChat } from './chatReducer.ts';
 import { ChatPanel } from './ChatPanel.tsx';
 import type { Chat } from './useChat.ts';
@@ -285,5 +286,49 @@ describe('Voice chat', () => {
     tap('Voice settings');
     expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('Test');
     localStorage.removeItem('pip-voice-en-US');
+  });
+
+  it('strips formatting and keeps long guide answers on screen', () => {
+    expect(plainText('**$5,000** & 25% [extra](https://example.org) 🌲', false)).toBe('5000 cash and 25 percent extra');
+    expect(plainText('25%', true)).toBe('百分之25');
+    expect(shortAnswer('Look here. Take a turn. That’s all. Fourth line.', false)).toBe('Look here. Take a turn. That’s all.');
+    expect(shortAnswer('Check the menu.\nStage 1 | Cash | Wood', false)).toBe('Check the menu.');
+  });
+
+  it('stops playback for sustained sound with hands-free enabled and ignores brief noise', async () => {
+    let volume = 0;
+    const stop = vi.fn();
+    const getUserMedia = vi.fn(async () => ({ getTracks: () => [{ stop }] }));
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
+    vi.stubGlobal('AudioContext', class {
+      createAnalyser() { return { fftSize: 0, getFloatTimeDomainData: (samples: Float32Array) => samples.fill(volume) }; }
+      createMediaStreamSource() { return { connect() {} }; }
+      close() {}
+    });
+    const interrupt = vi.fn();
+    const close = meter(document.createElement('button'), interrupt);
+    await vi.advanceTimersByTimeAsync(550);
+    volume = 0.2;
+    await vi.advanceTimersByTimeAsync(80);
+    volume = 0;
+    await vi.advanceTimersByTimeAsync(200);
+    expect(interrupt).not.toHaveBeenCalled();
+    volume = 0.2;
+    await vi.advanceTimersByTimeAsync(260);
+    expect(interrupt).toHaveBeenCalledTimes(1);
+    close?.();
+    expect(stop).toHaveBeenCalled();
+  });
+
+  it('turns off hands-free on exit', () => {
+    render(<ChatPanel chat={fakeChat()} />);
+    tap('Voice');
+    tap('Voice settings');
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(true);
+    tap('End voice');
+    tap('Voice');
+    tap('Voice settings');
+    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
   });
 });

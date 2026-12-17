@@ -1,55 +1,36 @@
-/* Keep the voice room inside the existing chat sheet on phones and desktop. */
-.voice-room { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.voice { font: 800 14px/1.4 var(--font); color: var(--ink); text-align: center; }
-.voice button {
-  min-height: 42px;
-  padding: 0 13px;
-  border: 2px solid var(--line);
-  border-radius: var(--r-pill);
-  background: var(--panel);
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-.voice button:hover:enabled { border-color: var(--meadow); }
-.voice button:focus-visible { outline: 3px solid var(--sky); outline-offset: 2px; }
-.voice button:disabled { opacity: .55; cursor: default; }
-.voice-top, .voice-actions, .voice-links { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
-.voice-top { justify-content: space-between; padding: 10px 12px; }
-.voice-top button, .voice-links button { background: transparent; border-color: transparent; font-size: 13px; }
-.voice-links button { color: var(--meadow); text-decoration: underline; text-underline-offset: 4px; }
-.voice-stage, .voice-options {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 8px 18px;
+/* No panel or background. Let the bars float above the existing input. */
+.voice-wave {
   display: flex;
-  flex-direction: column;
+  flex: none;
   align-items: center;
-  gap: 12px;
-  background: radial-gradient(ellipse closest-side at 50% 38%, var(--sky-tint), transparent);
+  justify-content: center;
+  gap: 4px;
+  min-height: 38px;
+  padding-inline: 12px;
+  color: var(--meadow);
+  text-align: center;
+  font: 700 14px/1.35 var(--font);
 }
-.voice-stage > :first-child { margin-top: auto; }
-.voice-stage > :last-child { margin-bottom: auto; }
-.voice-stage p { margin: 0; max-width: 34ch; max-height: 6.5em; overflow: auto; overflow-wrap: anywhere; font-size: 17px; }
-.voice-options { align-items: stretch; text-align: left; padding: 16px 28px; }
-.voice-options select, .voice-options input[type=range] { display: block; width: 100%; margin-top: 8px; accent-color: var(--meadow); }
-.voice-options select { border-radius: 14px; padding: 10px; border: 2px solid var(--line); font: inherit; color: inherit; background: var(--panel); }
-.voice-options small { font-weight: 600; color: var(--ink-soft); }
-.voice-actions { padding: 12px 6px calc(14px + env(safe-area-inset-bottom)); }
-.voice-actions button:last-child { background: var(--accent); border-color: var(--accent-deep); }
-.voice-actions button[aria-pressed=true] { background: var(--paper-deep); }
-.composer .voice-start { align-self: center; min-height: 46px; padding: 0 12px; }
-.voice .voice-pip { flex: none; padding: 0; background: transparent; border: 0; }
-.voice-pip img { width: clamp(88px, 23dvh, 195px); aspect-ratio: 1; object-fit: contain; animation: pip-breathe 3s ease-in-out infinite; }
-.voice-pip span { display: flex; align-items: center; justify-content: center; gap: 5px; height: 48px; }
-.voice-pip i { width: 6px; background: var(--meadow); border-radius: 9px; transform: scaleY(.16); transition: transform .09s; }
-.voice-pip[data-mode=listen] i { transform: scaleY(calc(.25 + var(--level, 0))); }
-.voice-pip[data-mode=speak] i { animation: pip-talk .65s ease-in-out infinite alternate; }
-.voice-pip[data-mode=off] i { opacity: .35; }
-@keyframes pip-talk { from { transform: scaleY(.25); } to { transform: scaleY(1); } }
-@keyframes pip-breathe { 50% { transform: translateY(-5px); } }
+.voice-wave i {
+  width: 4px;
+  background: currentColor;
+  border-radius: 8px;
+  animation: voice-wave .68s ease-in-out infinite alternate;
+}
+.voice-wave[data-mode=listening] i { scale: 1 calc(.55 + var(--level, 0)); }
+.voice-wave[data-mode=waiting] i { animation-duration: 1.2s; scale: 1 .44; }
+.voice-wave[data-mode=speaking] i { animation-duration: .36s; }
+.voice-wave[data-mode=off] { color: var(--ink); }
+.composer .voice-start { min-height: 46px; padding: 0 12px; align-self: center; }
+.composer .voice-start[aria-pressed=true] {
+  background: var(--ink);
+  color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent);
+}
+@keyframes voice-wave {
+  from { transform: scaleY(.28); }
+  to { transform: scaleY(1); }
+}
 @media (prefers-reduced-motion: reduce) {
-  .voice-pip img, .voice-pip[data-mode=speak] i { animation: none; }
-  .voice-pip[data-mode=listen] i { transform: scaleY(.55); }
+  .voice-wave i { animation: none; scale: 1 .65 !important; }
 }

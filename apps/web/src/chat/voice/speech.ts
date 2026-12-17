@@ -33,7 +33,12 @@ export function listen(lang: string, show: (text: string) => void, send: (text: 
       // Each event contains the whole turn, including revised interim words.
       const parts = Array.from(results);
       final = parts.filter(part => part.isFinal).map(part => part[0]?.transcript).join(' ').trim();
-      show(parts.map(part => part[0]?.transcript).join(' ').trim());
+      // Start the reply as soon as the whole turn is final. Ignore a late onend.
+      if (final && parts.every(part => part.isFinal)) {
+        active = false;
+        mic.abort();
+        send(final);
+      } else show(parts.map(part => part[0]?.transcript).join(' ').trim());
     };
     mic.onerror = ({ error }) => {
       if (!active) return;
@@ -90,11 +95,12 @@ export function shortAnswer(text: string, zh: boolean) {
   return result.trim() || (zh ? '详细信息在回答里。' : 'I’ve put the details in the answer.');
 }
 
-export type Choice = { name: string; rate: number; pitch: number };
-
-export function speak(text: string, lang: string, choice: Choice, done: () => void, fail: () => void) {
+// Use Samantha when available. Otherwise respect the device's language and default.
+export function speak(text: string, lang: string, done: () => void, fail: () => void) {
   const synth = window.speechSynthesis;
-  const voice = synth.getVoices?.().find(v => v.name === choice.name && v.lang.startsWith(lang.slice(0, 2)));
+  const voices = synth.getVoices?.().filter(v => v.lang.startsWith(lang.slice(0, 2))) ?? [];
+  const voice = voices.find(v => v.name === 'Samantha') ?? voices.find(v => v.default)
+    ?? voices.find(v => v.lang === lang);
   const plain = plainText(text, lang === 'zh-CN');
   // Preserve sentence rhythm and only split unusually long sentences at a pause.
   const sentences = new Intl.Segmenter(lang, { granularity: 'sentence' });
@@ -109,8 +115,8 @@ export function speak(text: string, lang: string, choice: Choice, done: () => vo
       const line = new SpeechSynthesisUtterance(part);
       if (voice) line.voice = voice;
       line.lang = voice?.lang ?? lang;
-      line.rate = choice.rate;
-      line.pitch = choice.pitch;
+      line.rate = 1.05;
+      line.pitch = 1;
       line.onend = next;
       line.onerror = () => { if (active) fail(); };
       synth.speak(line);
@@ -125,7 +131,7 @@ export function speak(text: string, lang: string, choice: Choice, done: () => vo
   };
 }
 
-// This meter never stores audio. It also powers optional hands-free interruption.
+// This meter never stores audio. It also powers hands-free interruption.
 export function meter(element: HTMLElement, interrupt?: () => void) {
   if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext) return;
   let closed = false;

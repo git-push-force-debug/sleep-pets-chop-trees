@@ -1,4 +1,5 @@
-import { VoiceChat } from './voice/VoiceChat.tsx';
+import { useVoice } from './voice/useVoice.ts';
+import './voice/voice.css';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ticketLabel, type ChatMessage } from '../../../../packages/shared/src/api.ts';
@@ -194,6 +195,8 @@ export function ChatPanel({ chat, onClose, variant = 'sheet', handoffSignal = 0 
   useEffect(() => {
     if (!canTalk) setVoice(false);
   }, [canTalk]);
+  const mic = useVoice(chat, lang === 'zh', voice && canTalk, () => setVoice(false));
+  const send = voice && canTalk && !mic.notice ? mic.ask : chat.send;
   const agentCount = messages.filter((m) => m.role === 'agent').length;
   const seenAgents = useRef(agentCount);
   const agentName = [...messages].reverse().find((m) => m.role === 'agent')?.agentName;
@@ -204,7 +207,7 @@ export function ChatPanel({ chat, onClose, variant = 'sheet', handoffSignal = 0 
 
   useEffect(() => {
     list.current?.scrollTo?.({ top: list.current.scrollHeight, behavior: reduced ? 'auto' : 'smooth' });
-  }, [messages.length, sending, askingPerson, reduced, session?.status, voice]);
+  }, [messages.length, sending, askingPerson, reduced, session?.status, voice, mic.words, mic.preview]);
 
   // M4 toast on the first agent reply that arrives while the chat is open.
   useEffect(() => {
@@ -217,81 +220,13 @@ export function ChatPanel({ chat, onClose, variant = 'sheet', handoffSignal = 0 
     seenAgents.current = agentCount;
   }, [agentCount]);
 
-  const submit = (e: FormEvent, send: Chat['send']) => {
+  const submit = (e: FormEvent) => {
     e.preventDefault();
     const value = text.trim();
     if (!value || sending || resolved) return;
     setText('');
     void send(value);
   };
-
-  // Both modes use the same cards, citations, support actions and text draft.
-  const transcript = (send: Chat['send']) => (
-    <>
-      <div className="chat-list" ref={list} aria-live="polite">
-        {messages.length === 0 && !resolved && (
-          <div className="chat-empty">
-            <motion.img
-              src="/art/v2/pip-wave.webp"
-              onError={(e) => ((e.target as HTMLImageElement).src = '/art/empty-chat.png')}
-              alt=""
-              width="200"
-              height="200"
-              animate={reduced ? undefined : { y: [0, -6, 0] }}
-              transition={{ duration: 2.6, repeat: Infinity, ease: 'easeInOut' }}
-            />
-            <p>{greeting}</p>
-            <div className="spct-chips">
-              {starters.map((q, i) => (
-                <motion.button key={q} type="button" className="spct-chip" disabled={!ready} onClick={() => void send(q)}
-                  initial={reduced ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 + i * 0.07, type: 'spring', stiffness: 320, damping: 26 }}>
-                  {q}
-                </motion.button>
-              ))}
-            </div>
-          </div>
-        )}
-        {messages.map((m, i) => (
-          <Message key={m.id} m={m} chat={{ ...chat, send }} animate={!voice && fresh.includes(m.id)} latest={i === messages.length - 1} onHandoff={() => setAskingPerson(true)} />
-        ))}
-        {withPerson && !agentName && <TicketCard chat={chat} />}
-        {!voice && sending && !askingPerson && <Thinking toPerson={withPerson} />}
-        {askingPerson && !withPerson && !resolved && <Handoff chat={chat} onDone={() => setAskingPerson(false)} />}
-        {resolved && (
-          <div className="resolved-card">
-            <p className="handoff-title"><CheckIcon /> {t.glad}</p>
-            <p>{session?.ticket ? t.ticketClosed(ticketLabel(session.ticket)) : ''}{t.hereForElse}</p>
-            <RaisedPill onClick={() => void chat.startNew()}>{t.askElse}</RaisedPill>
-          </div>
-        )}
-      </div>
-
-      {error && <p className="chat-error" role="alert">{error}</p>}
-
-      <form className="composer" onSubmit={e => submit(e, send)}>
-        <label htmlFor={`msg-${variant}`} className="spct-sr-only">{t.messagePip}</label>
-        <input
-          id={`msg-${variant}`}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder={resolved ? t.chatClosed : withPerson ? t.messageTeam : t.askGame}
-          maxLength={1000}
-          disabled={resolved || !ready}
-          autoComplete="off"
-        />
-        {canTalk && !voice && (
-          <button className="mini-pill voice-start" type="button" aria-label={lang === 'zh' ? '语音' : 'Voice'} title={lang === 'zh' ? '语音' : 'Voice'} disabled={sending} onClick={() => setVoice(true)}>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true">
-              <path d="M3 10v4M7.5 6v12M12 3v18M16.5 8v8M21 10v4" />
-            </svg>
-          </button>
-        )}
-        <motion.button type="submit" className="send-btn" aria-label={t.send} disabled={resolved || !text.trim() || sending} whileTap={reduced ? undefined : { scale: 0.9 }}>
-          <SendIcon />
-        </motion.button>
-      </form>
-    </>
-  );
 
   return (
     <section className={`chat-panel ${variant}`} aria-label={t.chatWith}>
@@ -322,9 +257,80 @@ export function ChatPanel({ chat, onClose, variant = 'sheet', handoffSignal = 0 
         )}
       </AnimatePresence>
 
-      {voice && canTalk ? (
-        <VoiceChat key={session.id + lang} chat={chat} end={() => setVoice(false)}>{transcript}</VoiceChat>
-      ) : transcript(chat.send)}
+      <div className="chat-list" ref={list} aria-live="polite">
+        {messages.length === 0 && !resolved && !(voice && mic.words) && (
+          <div className="chat-empty">
+            <motion.img
+              src="/art/v2/pip-wave.webp"
+              onError={(e) => ((e.target as HTMLImageElement).src = '/art/empty-chat.png')}
+              alt=""
+              width="200"
+              height="200"
+              animate={reduced ? undefined : { y: [0, -6, 0] }}
+              transition={{ duration: 2.6, repeat: Infinity, ease: 'easeInOut' }}
+            />
+            <p>{greeting}</p>
+            <div className="spct-chips">
+              {starters.map((q, i) => (
+                <motion.button key={q} type="button" className="spct-chip" disabled={!ready} onClick={() => void send(q)}
+                  initial={reduced ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 + i * 0.07, type: 'spring', stiffness: 320, damping: 26 }}>
+                  {q}
+                </motion.button>
+              ))}
+            </div>
+          </div>
+        )}
+        {messages.map((m, i) => (
+          <Message key={m.id} m={m} chat={{ ...chat, send }} animate={!voice && fresh.includes(m.id)} latest={i === messages.length - 1} onHandoff={() => setAskingPerson(true)} />
+        ))}
+        {voice && mic.words && <div className="bubble me">{mic.words}</div>}
+        {voice && mic.preview && <div className="bubble bot">{mic.preview}</div>}
+        {withPerson && !agentName && <TicketCard chat={chat} />}
+        {!voice && sending && !askingPerson && <Thinking toPerson={withPerson} />}
+        {askingPerson && !withPerson && !resolved && <Handoff chat={chat} onDone={() => setAskingPerson(false)} />}
+        {resolved && (
+          <div className="resolved-card">
+            <p className="handoff-title"><CheckIcon /> {t.glad}</p>
+            <p>{session?.ticket ? t.ticketClosed(ticketLabel(session.ticket)) : ''}{t.hereForElse}</p>
+            <RaisedPill onClick={() => void chat.startNew()}>{t.askElse}</RaisedPill>
+          </div>
+        )}
+      </div>
+
+      {error && <p className="chat-error" role="alert">{error}</p>}
+
+      {/* The waveform lives in the chat, just above the input. */}
+      {voice && canTalk && (
+        <div className="voice-wave" ref={mic.wave} data-mode={mic.mode} role="status">
+          {mic.notice || <>
+            <span className="spct-sr-only">{lang === 'zh' ? '语音已开启' : 'Voice on'}</span>
+            {[7, 12, 18, 10, 23, 32, 19, 26, 12, 21, 30, 17, 23, 10, 15, 9, 6].map((height, i) =>
+              <i key={i} aria-hidden="true" style={{ height, animationDelay: -i * 0.13 + 's' }} />)}
+          </>}
+        </div>
+      )}
+      <form className="composer" onSubmit={submit}>
+        <label htmlFor={`msg-${variant}`} className="spct-sr-only">{t.messagePip}</label>
+        <input
+          id={`msg-${variant}`}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder={resolved ? t.chatClosed : withPerson ? t.messageTeam : t.askGame}
+          maxLength={1000}
+          disabled={resolved || !ready}
+          autoComplete="off"
+        />
+        {canTalk && (
+          <button className="mini-pill voice-start" type="button" aria-label={lang === 'zh' ? '语音' : 'Voice'} title={lang === 'zh' ? '语音' : 'Voice'} aria-pressed={voice} disabled={sending && !voice} onClick={() => setVoice(!voice)}>
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true">
+              <path d="M3 10v4M7.5 6v12M12 3v18M16.5 8v8M21 10v4" />
+            </svg>
+          </button>
+        )}
+        <motion.button type="submit" className="send-btn" aria-label={t.send} disabled={resolved || !text.trim() || sending} whileTap={reduced ? undefined : { scale: 0.9 }}>
+          <SendIcon />
+        </motion.button>
+      </form>
     </section>
   );
 }

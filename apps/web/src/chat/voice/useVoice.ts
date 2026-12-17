@@ -1,3 +1,4 @@
+import { quickAnswer } from '../../../../../packages/shared/src/quickAnswers.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatMessage } from '../../../../../packages/shared/src/api.ts';
 import type { Chat } from '../useChat.ts';
@@ -18,7 +19,7 @@ export function useVoice(chat: Chat, zh: boolean, active: boolean, end: () => vo
   const [problem, setProblem] = useState('');
   const [words, setWords] = useState('');
   const [reading, setReading] = useState('');
-  const [last, setLast] = useState(() => latest ? summary(latest, zh) : '');
+  const [last, setLast] = useState('');
   const [restart, setRestart] = useState(0);
   const wave = useRef<HTMLDivElement>(null);
   const turn = useRef<AbortController | null>(null);
@@ -73,15 +74,20 @@ export function useVoice(chat: Chat, zh: boolean, active: boolean, end: () => vo
     turn.current = request;
     let early = '';
     const start = performance.now();
+    function show(line: string) {
+      if (turn.current !== request || early) return;
+      early = shortAnswer(line, zh);
+      performance.measure('Pip: time to first answer', { start });
+      setPreview(early);
+      say(early);
+    }
+
+    // Play a reviewed answer now. Its normal chat request saves the full card.
+    const quick = chat.settings?.botEnabled && quickAnswer(text, zh ? 'zh' : 'en', location.origin);
+    if (quick && quick.spoken) show(quick.spoken);
     await chat.send(text, {
       signal: request.signal,
-      speak(line) {
-        if (turn.current !== request || early) return;
-        early = shortAnswer(line, zh);
-        performance.measure('Pip: time to first answer', { start });
-        setPreview(early);
-        say(early);
-      },
+      speak: show,
       finish(message) {
         if (turn.current !== request) return;
         setWords('');
@@ -111,6 +117,14 @@ export function useVoice(chat: Chat, zh: boolean, active: boolean, end: () => vo
     void ask(text);
   }
 
+  useEffect(() => {
+    if (error) {
+      setWords('');
+      setPreview('');
+      setReading('');
+    }
+  }, [error]);
+
   const paused = !active || !supported || sending || !!reading || !!problem || !!error;
   const handle = useRef(respond);
   handle.current = respond;
@@ -119,7 +133,11 @@ export function useVoice(chat: Chat, zh: boolean, active: boolean, end: () => vo
     if (paused) return;
     let stop: (() => void) | undefined;
     const timer = setTimeout(() => {
-      stop = listen(lang, setWords, text => handle.current(text), reason => {
+      stop = listen(lang, text => {
+        setWords(text);
+        // Prepare matching cards while recognition is still revising the words.
+        if (!zh && chat.settings?.botEnabled) quickAnswer(text, 'en', location.origin);
+      }, text => handle.current(text), reason => {
         // Allow a couple of quiet pauses without endlessly reopening the mic.
         if (reason === 'no-speech' && ++quiet.current <= 2) {
           wait.current = 350;

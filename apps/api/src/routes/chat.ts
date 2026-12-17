@@ -1,3 +1,4 @@
+import { quickAnswer } from '../../../../packages/shared/src/quickAnswers.ts';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import type { BotReply } from '../../../../packages/shared/src/blocks.ts';
@@ -156,7 +157,12 @@ export function registerChatRoutes(app: FastifyInstance, deps: Deps) {
       reply.raw.write(JSON.stringify({ spoken }) + '\n');
     }
 
-    const [past, settings] = await Promise.all([deps.store.listMessages(session.id), deps.store.getSettings()]);
+    // Match the question again on the server. Never save an answer sent by a browser.
+    const quick = body.data.voice && quickAnswer(question, body.data.lang ?? 'en', deps.env.SITE_URL);
+    const [past, settings] = await Promise.all([
+      quick ? [] : deps.store.listMessages(session.id),
+      deps.store.getSettings(),
+    ]);
     const history = past
       .filter((m) => m.role === 'user' || m.role === 'bot')
       .map((m) => ({ role: m.role as 'user' | 'bot', text: m.content }));
@@ -168,6 +174,8 @@ export function registerChatRoutes(app: FastifyInstance, deps: Deps) {
     let bot: { reply: BotReply; content: string };
     if (!settings.botEnabled) {
       bot = fallback(lang === 'zh' ? settings.offlineMessageZh || ZH_DEFAULTS.offlineMessage : settings.offlineMessage);
+    } else if (quick) {
+      bot = { reply: quick, content: replyToText(quick) };
     } else {
       try {
         const result = await answerQuestion(deps, {

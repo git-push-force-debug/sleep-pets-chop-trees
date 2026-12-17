@@ -4,6 +4,29 @@ The official guide website for the Roblox game *Sleep Pets & Chop Trees*. It inc
 
 **Live site:** https://sleep-pets-chop-trees.vercel.app · **Demo walkthrough:** [docs/demo-script.md](docs/demo-script.md)
 
+## Pip Voice on the capstone branch
+
+Open Pip in Chrome, press the waveform beside the message box, and allow microphone access. Ask **“What is this game all about?”** The answer appears in chat while Pip speaks. Press the same button again to end voice and keep the conversation.
+
+- **Quick answers** cover common English questions. The browser starts speaking immediately, and the server checks the same guide entry before saving it.
+- **Other questions** go through Dify and Gemini. Pip can start speaking before the full answer arrives. Tables, images and sources stay in chat.
+- **Voice commands** include “Repeat that”, “Read more” and “Goodbye”. Samantha is preferred for English when available. The browser chooses a compatible fallback on other devices.
+
+Speech uses the browser’s built-in tools. Recognition may require an internet connection. If voice is unavailable, you can still type.
+
+### Where to make changes
+
+| To change | Open |
+|---|---|
+| Chat layout and voice toggle | [ChatPanel.tsx](apps/web/src/chat/ChatPanel.tsx) |
+| Waveform colors and movement | [voice.css](apps/web/src/chat/voice/voice.css) |
+| Listening, interruptions and commands | [useVoice.ts](apps/web/src/chat/voice/useVoice.ts) |
+| Voice selection, speed and pronunciation | [speech.ts](apps/web/src/chat/voice/speech.ts) |
+| Common questions and answers | [quickAnswers.ts](packages/shared/src/quickAnswers.ts) |
+| How Pip phrases AI answers | [prompt.ts](apps/api/src/lib/prompt.ts) |
+
+Run `npm test` to check the project. With the environment variables configured and Vercel signed in, `bash scripts/preview.sh` deploys the website and API to a preview. It uses the existing database and support services.
+
 ## Free stack
 | Part | Tool (free tier) |
 |---|---|

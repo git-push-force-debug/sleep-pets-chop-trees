@@ -5,7 +5,7 @@ import type { Guide } from './guide.ts';
 // Only complete, public guide questions belong here. No account data or guesses
 // about what "that one" means. Both the browser and server use this same list.
 const answers: [string, RegExp, string][] = [
-  ['start', /^(?:(?:what is|whats) (?:this|the) game (?:all )?about|what do (?:i|you) do in this game|tell me about (?:this|the) game|(?:can you )?explain this game|whats the goal of this game|what is sleep pets and chop trees)$/,
+  ['start', /^(?:(?:what is|whats) (?:this|the) game (?:all )?about|what do (?:i|you) do in this game|(?:can you )?tell me (?:about (?:this|the) game|what this game is (?:all )?about)|(?:can you )?explain this game|whats the goal of this game|(?:what is|whats) sleep pets and chop trees(?: all)?(?: about)?)$/,
     "You collect pets, chop trees, and grow your own ranch. Your pets earn cash while you explore and unlock new areas."],
   ['start', /^how (?:do i|can i|to) (?:earn|make|get) (?:more )?(?:cash|money)$/,
     "Place your pets inside your ranch. They'll earn cash automatically while they're there."],
@@ -49,7 +49,7 @@ const answers: [string, RegExp, string][] = [
     "Equip your bat, face a tree, and keep swinging. You'll get the wood when the tree falls."],
   ['chop', /^how (?:do i|can i|to) (?:turn on |use )?auto ?chop$/,
     "Equip a melee weapon and tap Auto Chop above Rebirth. Face a nearby tree and look for the green arrow."],
-  ['rebirth', /^(?:how (?:do i|can i|to) rebirth|what do i need (?:to|for) rebirth|what is rebirth|how does rebirth work)$/,
+  ['rebirth', /^(?:how (?:do i|can i|to) rebirth|what do i need (?:to|for) rebirth|what are the rebirth requirements|what is rebirth|how does rebirth work)$/,
     "Open Rebirth to see which pet you need. Keep that pet and collect the required cash and wood to unlock your next tier."],
 ];
 
@@ -59,9 +59,11 @@ const cache = new Map<string, BotReply>();
 
 export function quickAnswer(text: string, lang: string, site: string): BotReply | undefined {
   if (lang !== 'en') return;
-  const question = text.toLowerCase().replace(/[’']/g, '').replace(/[.,?!]/g, '').trim()
+  const phrase = text.toLowerCase().replace(/[’']/g, '').replace(/[.,?!]/g, '').trim()
     .replace(/\s+/g, ' ').replace(/^(?:(?:hey|hello|hi) )?pip /, '').replace(/ please$/, '');
-  const match = answers.find(([, pattern]) => pattern.test(question));
+  // Try the whole question first so “what do I do in this game?” still matches.
+  const simple = phrase.replace(/^please /, '').replace(/ (?:in|on) (?:this|the) game$/, '');
+  const match = answers.find(([, pattern]) => pattern.test(phrase) || pattern.test(simple));
   if (!match) return;
   const [id, , spoken] = match;
   const section = sections.find(s => s.id === id);

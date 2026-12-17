@@ -196,28 +196,29 @@ describe('Voice chat', () => {
     act(() => line.onend());
     vi.advanceTimersByTime(400);
     expect(mic).not.toBe(first);
-    tap('Replay');
+    act(() => mic.say('Repeat that', true));
     expect(mic.abort).toHaveBeenCalled();
-    tap('Interrupt');
+    fireEvent.keyDown(window, { code: 'Space' });
     expect(audio.cancel).toHaveBeenCalled();
-    tap('End voice');
+    tap('Voice');
     expect(screen.getByText(answer.content)).toBeTruthy();
   });
 
-  it('ignores late results on mute and lets the player recover from permission errors', () => {
+  it('ignores late results on exit and lets the player recover from permission errors', () => {
     const chat = fakeChat();
     render(<ChatPanel chat={chat} />);
     tap('Voice');
     vi.advanceTimersByTime(400);
-    tap('Mute');
+    tap('Voice');
     mic.say('late', true);
     mic.onend();
     expect(chat.send).not.toHaveBeenCalled();
-    tap('Unmute');
+    tap('Voice');
     vi.advanceTimersByTime(400);
     act(() => mic.onerror({ error: 'not-allowed' }));
-    expect(screen.getByText(/allow access/)).toBeTruthy();
-    tap('Try again');
+    expect(screen.getByText(/Allow microphone/)).toBeTruthy();
+    tap('Voice');
+    tap('Voice');
     vi.advanceTimersByTime(400);
     act(() => mic.onerror({ error: 'network' }));
     expect(screen.getByText(/network/)).toBeTruthy();
@@ -231,7 +232,7 @@ describe('Voice chat', () => {
     expect(screen.getByRole('textbox').hasAttribute('disabled')).toBe(false);
   });
 
-  it('keeps cards silent, opens the full transcript on demand, and cancels a late reply', () => {
+  it('keeps cards in chat and cancels a late reply', () => {
     const chat = fakeChat();
     const view = render(<ChatPanel chat={chat} />);
     tap('Voice');
@@ -243,17 +244,16 @@ describe('Voice chat', () => {
     expect(document.querySelector('.thinking-card')).toBeNull();
     expect(screen.queryByText(/thinking|searching the guide/i)).toBeNull();
     act(() => turn.speak('Check your menu.'));
-    tap('Interrupt');
+    fireEvent.keyDown(window, { code: 'Space' });
     expect(turn.signal.aborted).toBe(true);
     act(() => turn.speak('Do not play this.'));
     expect(audio.speak).toHaveBeenCalledTimes(1);
     chat.state.sending = false;
     chat.state.messages = [msg({ role: 'bot', content: 'Stage 1 | $280,000' })];
     view.rerender(<ChatPanel chat={chat} />);
-    tap('View answer');
     expect(screen.getByText('Stage 1 | $280,000')).toBeTruthy();
-    tap('Back to Pip');
-    tap('Read more');
+    vi.advanceTimersByTime(400);
+    act(() => mic.say('Read more', true));
     expect(audio.speak.mock.calls.at(-1)![0].text).toContain('280000 cash');
   });
 
@@ -271,21 +271,21 @@ describe('Voice chat', () => {
     expect(screen.getByRole('button', { name: 'Voice' })).toBeTruthy();
   });
 
-  it('previews a chosen voice and remembers its speed', () => {
-    vi.stubGlobal('speechSynthesis', { ...audio, getVoices: () => [{ name: 'Test', lang: 'en-US', voiceURI: 'test' }] });
-    render(<ChatPanel chat={fakeChat()} />);
+  it('speaks the game introduction in Samantha before the network reply or recognition end', () => {
+    const voices = [{ name: 'Other', lang: 'en-US', default: true }, { name: 'Samantha', lang: 'en-US' }];
+    vi.stubGlobal('speechSynthesis', { ...audio, getVoices: () => voices });
+    const chat = fakeChat({}, { greeting: 'Hi', starterQuestions: [], offlineMessage: 'Offline', botEnabled: true });
+    render(<ChatPanel chat={chat} />);
     tap('Voice');
-    tap('Voice settings');
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Test' } });
-    fireEvent.change(screen.getAllByRole('slider')[0]!, { target: { value: '0.9' } });
-    tap('Preview');
-    expect(audio.speak.mock.calls.at(-1)![0]).toMatchObject({ rate: 0.9, voice: { name: 'Test' } });
-    tap('Done');
-    tap('End voice');
+    vi.advanceTimersByTime(400);
+    act(() => mic.say('What is this game all about?', true));
+    expect(audio.speak.mock.calls[0]![0]).toMatchObject({ rate: 1.05, voice: voices[1] });
+    expect(screen.getByText(/You collect pets/)).toBeTruthy();
+    const turn = vi.mocked(chat.send).mock.calls[0]![1]!;
     tap('Voice');
-    tap('Voice settings');
-    expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('Test');
-    localStorage.removeItem('pip-voice-en-US');
+    act(() => turn.speak('Late speech'));
+    expect(audio.cancel).toHaveBeenCalled();
+    expect(audio.speak).toHaveBeenCalledTimes(1);
   });
 
   it('strips formatting and keeps long guide answers on screen', () => {
@@ -320,15 +320,17 @@ describe('Voice chat', () => {
     expect(stop).toHaveBeenCalled();
   });
 
-  it('turns off hands-free on exit', () => {
-    render(<ChatPanel chat={fakeChat()} />);
+  it('keeps one toggle and the same draft, transcript and input during voice', () => {
+    render(<ChatPanel chat={fakeChat({ messages: [msg({ content: 'Earlier message' })] })} />);
+    const box = screen.getByRole('textbox');
+    fireEvent.change(box, { target: { value: 'My draft' } });
     tap('Voice');
-    tap('Voice settings');
-    fireEvent.click(screen.getByRole('checkbox'));
-    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(true);
-    tap('End voice');
+    expect(document.querySelector('.voice-wave + .composer')).toBeTruthy();
+    expect(screen.getByText('Earlier message')).toBeTruthy();
+    expect(screen.getByRole('textbox')).toBe(box);
+    expect(screen.queryByRole('button', { name: /Mute|Settings|End voice|Back to Pip|View chat|Interrupt/i })).toBeNull();
     tap('Voice');
-    tap('Voice settings');
-    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
+    expect(document.querySelector('.voice-wave')).toBeNull();
+    expect(screen.getByDisplayValue('My draft')).toBeTruthy();
   });
 });

@@ -119,13 +119,14 @@ export function useVoice(chat: Chat, zh: boolean, active: boolean, end: () => vo
 
   useEffect(() => {
     if (error) {
+      turn.current = null;
       setWords('');
       setPreview('');
       setReading('');
     }
   }, [error]);
 
-  const paused = !active || !supported || sending || !!reading || !!problem || !!error;
+  const paused = !active || !supported || sending || !!reading || !!problem;
   const handle = useRef(respond);
   handle.current = respond;
 
@@ -158,7 +159,7 @@ export function useVoice(chat: Chat, zh: boolean, active: boolean, end: () => vo
   }, [reading, lang, active]);
 
   useEffect(() => {
-    if (!active || !wave.current || !supported || problem || error) return;
+    if (!active || !wave.current || !supported || problem) return;
     if (!paused) return meter(wave.current);
     if (reading || sending) return meter(wave.current, interrupt);
   }, [active, paused, supported, !!reading, sending, interrupt, problem, error]);
@@ -176,7 +177,7 @@ export function useVoice(chat: Chat, zh: boolean, active: boolean, end: () => vo
   }, [active, busy, interrupt]);
 
   // Replace temporary bubbles as soon as Supabase or the HTTP reply supplies them.
-  const arrived = messages.slice(before.current);
+  const arrived = active && (words || preview) ? messages.slice(before.current) : [];
   const notice = !supported ? (zh ? '请使用文字聊天。' : 'Voice unavailable. Try Chrome or keep typing.')
     : problem === 'network' ? (zh ? '请检查网络。' : 'Check your network and restart voice.')
     : problem === 'playback' ? (zh ? '无法播放。' : 'Audio unavailable. Restart voice to retry.')
@@ -187,6 +188,6 @@ export function useVoice(chat: Chat, zh: boolean, active: boolean, end: () => vo
     wave, notice, ask,
     words: sending && arrived.some(m => m.role === 'user') ? '' : words,
     preview: arrived.some(m => m.role === 'bot') ? '' : preview,
-    mode: notice || error ? 'off' : reading ? 'speaking' : sending ? 'waiting' : 'listening',
+    mode: notice ? 'off' : reading ? 'speaking' : sending ? 'waiting' : 'listening',
   };
 }

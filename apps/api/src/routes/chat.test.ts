@@ -210,11 +210,36 @@ it('streams a sourced spoken answer once and keeps the full visual reply for his
     return parse({ ...start, blocks: [{ type: 'text', markdown: 'Full instructions' }], suggestions: [] });
   });
   const response = await app.inject({ method: 'POST', url: `/chat/sessions/${sessionId}/messages`, headers: auth(),
-    payload: { text: 'How do I rebirth?', voice: true } });
+    payload: { text: 'What does the next rebirth cost?', voice: true } });
   const lines = response.body.trim().split('\n').map(line => JSON.parse(line));
   expect(lines).toHaveLength(2);
   expect(lines[0]).toEqual({ spoken: start.spoken });
   expect(lines[1].messages[1].reply.sources[0].url).toContain('#rebirth');
   expect(messages[1]?.reply?.spoken).toBe(start.spoken);
   expect(messages[1]?.content).toBe('Full instructions');
+});
+
+it('saves reviewed voice answers without a model request and ignores client-supplied answers', async () => {
+  const { app, sessionId, deps, messages } = await setup();
+  for (const text of ['Hey Pip, what’s this game all about?', 'How do I rebirth?']) {
+    const response = await app.inject({ method: 'POST', url: `/chat/sessions/${sessionId}/messages`, headers: auth(),
+      payload: { text, voice: true, spoken: 'untrusted' } });
+    expect(response.statusCode).toBe(200);
+  }
+  expect(messages[1]?.reply?.spoken).toContain('collect pets');
+  expect(messages[1]?.reply?.sources[0]?.url).toContain('/guide/player-guide#start');
+  expect(messages[1]?.reply?.images.length).toBe(1);
+  expect(messages[3]?.reply?.blocks[1]).toMatchObject({ type: 'table' });
+  expect(deps.dify.retrieve).not.toHaveBeenCalled();
+  expect(deps.gemini.generate).not.toHaveBeenCalled();
+});
+
+it('recognizes conversational phrasing but leaves personal and follow-up questions to the full chat', async () => {
+  const { quickAnswer } = await import('../../../../packages/shared/src/quickAnswers.ts');
+  const lookup = (text: string) => quickAnswer(text, 'en', 'https://site.test');
+  expect(lookup('Hello Pip, how do I rebirth in this game?')).toBe(lookup('How do I rebirth?'));
+  expect(lookup('What happens to my pets after rebirth?')).toBeUndefined();
+  expect(lookup('Can you check my account?')).toBeUndefined();
+  expect(lookup('What about the second one?')).toBeUndefined();
+  expect(quickAnswer('How do I rebirth?', 'zh', 'https://site.test')).toBeUndefined();
 });

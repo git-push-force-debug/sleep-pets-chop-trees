@@ -52,7 +52,7 @@ export const toChatMessage = (m: MessageRow): ChatMessage => ({
   feedback: m.feedback,
 });
 
-const MessageBody = z.object({ text: z.string().trim().min(1).max(1000), lang: LangField });
+const MessageBody = z.object({ text: z.string().trim().min(1).max(1000), voice: z.boolean().optional(), lang: LangField });
 const SessionBody = z.object({ pageUrl: z.string().max(500).optional(), fresh: z.boolean().optional(), lang: LangField }).optional();
 const ResolveBody = z.object({ solved: z.boolean(), lang: LangField });
 const FeedbackBody =z.object({ value: z.union([z.literal(1), z.literal(-1)]) });
@@ -143,10 +143,20 @@ export function registerChatRoutes(app: FastifyInstance, deps: Deps) {
         return reply.code(409).send({ error: 'This chat is closed.' });
       }
     }
-    const history = (await deps.store.listMessages(session.id))
+    // The first line carries speech. The last carries the saved chat and cards.
+    let streaming = false;
+    function say(spoken: string) {
+      if (streaming || reply.raw.destroyed) return;
+      streaming = true;
+      reply.hijack();
+      reply.raw.writeHead(200, { ...reply.getHeaders(), 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' });
+      reply.raw.write(JSON.stringify({ spoken }) + '\n');
+    }
+
+    const [past, settings] = await Promise.all([deps.store.listMessages(session.id), deps.store.getSettings()]);
+    const history = past
       .filter((m) => m.role === 'user' || m.role === 'bot')
       .map((m) => ({ role: m.role as 'user' | 'bot', text: m.content }));
-    const settings = await deps.store.getSettings();
     const lang = replyLang(question, body.data.lang);
     const copy = COPY[lang];
 
@@ -157,7 +167,10 @@ export function registerChatRoutes(app: FastifyInstance, deps: Deps) {
       bot = fallback(lang === 'zh' ? settings.offlineMessageZh || ZH_DEFAULTS.offlineMessage : settings.offlineMessage);
     } else {
       try {
-        const result = await answerQuestion(deps, { question, history, lang });
+        const result = await answerQuestion(deps, {
+          question, history, lang, threshold: settings.evidenceThreshold,
+          onVoice: body.data.voice ? say : undefined,
+        });
         bot = { reply: result.reply, content: replyToText(result.reply) };
         if (result.offerHuman && !result.answerFound) {
           await deps.store.addGap({ session_id: session.id, question, top_score: result.topScore });
@@ -171,11 +184,20 @@ export function registerChatRoutes(app: FastifyInstance, deps: Deps) {
       }
     }
 
-    const rows = await deps.store.insertMessages([
-      { session_id: session.id, role: 'user', content: question },
-      { session_id: session.id, role: 'bot', content: bot.content, reply: bot.reply },
-    ]);
-    return { messages: rows.map(toChatMessage) };
+    if (body.data.voice && reply.raw.destroyed) return;
+    try {
+      const rows = await deps.store.insertMessages([
+        { session_id: session.id, role: 'user', content: question },
+        { session_id: session.id, role: 'bot', content: bot.content, reply: bot.reply },
+      ]);
+      const result = { messages: rows.map(toChatMessage) };
+      if (!streaming) return result;
+      reply.raw.end(JSON.stringify(result) + '\n');
+    } catch (error) {
+      if (!streaming) throw error;
+      req.log.error(error);
+      reply.raw.end('{"error":"save"}\n');
+    }
   });
 
   app.post<{ Params: { id: string } }>('/chat/sessions/:id/handoff', auth, async (req, reply) => {

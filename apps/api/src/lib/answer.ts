@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import type { z } from 'zod';
-import { BlockSchema, GeminiAnswerSchema, type Block, type BotReply, type GeminiAnswer } from '../../../../packages/shared/src/blocks.ts';
+import { VoiceStart, BlockSchema, GeminiAnswerSchema, type Block, type BotReply, type GeminiAnswer } from '../../../../packages/shared/src/blocks.ts';
 import { CHAPTER_SLUGS, type GuideImage } from '../../../../packages/shared/src/guide.ts';
 import type { Deps } from '../app.ts';
 import type { Evidence } from './dify.ts';
-import { buildContents, replyLang, SYSTEM_PROMPT, type Lang } from './prompt.ts';
+import { buildContents, replyLang, SYSTEM_PROMPT, VOICE_PROMPT, type Lang } from './prompt.ts';
 
 const HUMAN_INTENTS = new Set(['wants_human', 'account_or_purchase', 'bug_report']);
 // Chapters with a public page; creator is admin-only and the gallery page was removed (its pictures are still used).
@@ -119,7 +119,8 @@ export function sanitize(
     .map((e) => ({ title: titles[e.sectionId] ?? e.title, url: `${siteUrl}/guide/${e.chapter}#${e.sectionId}` }));
 
   const images = [...usedImages].map((id) => ({ ...guideImages[id]!, url: `${siteUrl}${guideImages[id]!.url}` }));
-  return { blocks, suggestions: a.suggestions, sources, images };
+  const spoken = offerHuman ? handoffReason(a, lang) : a.spoken;
+  return { blocks, suggestions: a.suggestions, sources, images, ...(spoken && { spoken }) };
 }
 
 /** Plain-text version of a bot reply, for history, transcripts and search. */
@@ -161,20 +162,33 @@ async function retrieveEvidence(deps: Deps, question: string, datasetIds: string
 
 export async function answerQuestion(
   deps: Deps,
-  input: { question: string; history: { role: 'user' | 'bot'; text: string }[]; datasetIds?: string[]; lang?: Lang },
+  input: { question: string; history: { role: 'user' | 'bot'; text: string }[]; datasetIds?: string[]; lang?: Lang; onVoice?: (line: string) => void; threshold?: number },
 ): Promise<{ reply: BotReply; offerHuman: boolean; topScore: number; answerFound: boolean }> {
-  const settings = await deps.store.getSettings();
+  const threshold = input.threshold ?? (await deps.store.getSettings()).evidenceThreshold;
   const evidence = await retrieveEvidence(deps, input.question, input.datasetIds ?? [deps.env.DIFY_PUBLIC_DATASET_ID]);
   const topScore = evidence[0]?.score ?? 0;
   const lang = replyLang(input.question, input.lang);
-  const answer = await deps.gemini.generate(SYSTEM_PROMPT, buildContents(input.question, input.history, evidence, lang, deps.guideZh.glossary), coerceAnswer);
-  const offerHuman = decideHandoff(answer, topScore, settings.evidenceThreshold);
+  const contents = buildContents(input.question, input.history, evidence, lang, deps.guideZh.glossary);
+  // Only release a complete spoken field backed by a matching guide section.
+  // Uncertain answers and support requests wait for the server's final decision.
+  function preview(raw: unknown) {
+    const start = VoiceStart.safeParse(raw);
+    if (!start.success || topScore < threshold) return;
+    const line = start.data;
+    if (!line.answer_found || !['game_question', 'site_question'].includes(line.intent)) return;
+    if (!line.used_section_ids.some(id => evidence.some(e => e.sectionId === id && e.score >= threshold))) return;
+    input.onVoice?.(line.spoken);
+  }
+  const answer = input.onVoice
+    ? await deps.gemini.generate(VOICE_PROMPT, contents, coerceAnswer, preview)
+    : await deps.gemini.generate(SYSTEM_PROMPT, contents, coerceAnswer);
+  const offerHuman = decideHandoff(answer, topScore, threshold);
   return {
     reply: lang === 'zh'
       ? sanitize(answer, evidence, deps.guideZh.images, deps.env.SITE_URL, offerHuman, 'zh', deps.guideZh.titles)
       : sanitize(answer, evidence, deps.guideImages, deps.env.SITE_URL, offerHuman),
     offerHuman,
     topScore,
-    answerFound: answer.answer_found && topScore >= settings.evidenceThreshold,
+    answerFound: answer.answer_found && topScore >= threshold,
   };
 }

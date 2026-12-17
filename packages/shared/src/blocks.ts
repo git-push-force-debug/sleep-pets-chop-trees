@@ -44,7 +44,16 @@ export const BlockSchema = z.union([
   z.object({ type: z.literal('handoff'), reason: short }),
 ]);
 
+// Voice replies put the short answer first so the guide cards can follow.
+export const VoiceStart = z.object({
+  answer_found: z.boolean(),
+  intent: IntentSchema,
+  used_section_ids: z.array(z.string()),
+  spoken: z.string().trim().min(1).max(320),
+});
+
 export const GeminiAnswerSchema = z.object({
+  spoken: VoiceStart.shape.spoken.optional(),
   answer_found: z.boolean(),
   intent: IntentSchema,
   blocks: z.array(BlockSchema).min(1).max(8),
@@ -55,6 +64,7 @@ export const GeminiAnswerSchema = z.object({
 export const SourceSchema = z.object({ title: z.string(), url: z.string() });
 
 export const BotReplySchema = z.object({
+  spoken: VoiceStart.shape.spoken.optional(),
   blocks: z.array(BlockSchema),
   suggestions: z.array(z.string()),
   sources: z.array(SourceSchema),
@@ -83,4 +93,8 @@ const stripLimits = (node: unknown): unknown =>
       : node;
 
 // Gemini rejects schemas with many length limits ("too many states"); the server clamps and re-validates instead.
-export const geminiResponseSchema = () => stripLimits(z.toJSONSchema(GeminiAnswerSchema)) as Record<string, unknown>;
+export function geminiResponseSchema(voice = false) {
+  const text = GeminiAnswerSchema.omit({ spoken: true });
+  const schema = voice ? VoiceStart.extend(text.shape) : text;
+  return stripLimits(z.toJSONSchema(schema)) as Record<string, unknown>;
+}

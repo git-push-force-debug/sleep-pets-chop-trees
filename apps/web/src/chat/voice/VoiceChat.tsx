@@ -1,95 +1,101 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLang } from '../../i18n.tsx';
 import type { Chat } from '../useChat.ts';
-import { listen, recognition, speak } from './speech.ts';
+import { useVoice } from './useVoice.ts';
 import './voice.css';
 
-export function VoiceChat({ chat, end }: { chat: Chat; end: () => void }) {
-  const { lang } = useLang();
-  const zh = lang === 'zh';
-  const locale = zh ? 'zh-CN' : 'en-US';
-  const { messages, sending, error } = chat.state;
-  const reply = [...messages].reverse().find(m => m.role === 'bot' && m.content.trim());
-  const seen = useRef(reply?.id);
-  const [words, setWords] = useState('');
-  const [muted, setMuted] = useState(false);
-  const [problem, setProblem] = useState('');
-  const [reading, setReading] = useState('');
-  const supported = recognition() && window.speechSynthesis && window.SpeechSynthesisUtterance;
+type Props = { chat: Chat; end: () => void; children: (send: Chat['send']) => ReactNode };
 
+export function VoiceChat({ chat, end, children }: Props) {
+  const zh = useLang().lang === 'zh';
+  const v = useVoice(chat, zh, end);
+  const [details, setDetails] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+  const { error, sending } = chat.state;
+  const handoff = v.latest?.reply?.blocks.some(b => b.type === 'handoff');
+
+  // Returning to the transcript should reveal the most recent answer.
   useEffect(() => {
-    function hide() {
-      if (document.hidden) end();
-    }
-    document.addEventListener('visibilitychange', hide);
-    return () => document.removeEventListener('visibilitychange', hide);
-  }, [end]);
+    const list = panel.current?.querySelector('.chat-list');
+    if (list && details) list.scrollTop = list.scrollHeight;
+  }, [details, v.settings]);
 
-  useEffect(() => {
-    if (sending) {
-      setReading('');
-      setWords('');
-    } else if (reply && seen.current !== reply.id) {
-      seen.current = reply.id;
-      setReading(reply.content);
-    }
-  }, [sending, reply]);
-
-  useEffect(() => {
-    if (!reading || sending) return;
-    return speak(reading, locale, () => setReading(''), () => {
-      setReading('');
-      setProblem('playback');
-    });
-  }, [reading, locale, sending]);
-
-  const paused = !supported || muted || sending || reading || problem || error;
-  const send = chat.send;
-  useEffect(() => {
-    if (paused) return;
-    // Leave a little silence after playback before opening the microphone.
-    let stop: (() => void) | undefined;
-    const timer = setTimeout(() => {
-      stop = listen(locale, setWords, text => {
-        setWords('');
-        if (text.length > 1000) return setProblem('long');
-        void send(text);
-      }, setProblem);
-    }, 350);
-    return () => {
-      clearTimeout(timer);
-      stop?.();
-    };
-  }, [paused, locale, send]);
-
-  function status() {
-    if (!supported) return zh ? '此浏览器不支持语音，请使用 Chrome 或文字聊天。' : 'Voice is unavailable here. Try Chrome or keep typing.';
-    if (sending) return zh ? 'Pip 正在思考…' : 'Pip is thinking…';
-    if (reading) return zh ? 'Pip 正在说话' : 'Pip is speaking';
-    if (error) return zh ? '请用文字重试。' : 'Send a text message to retry.';
-    if (problem === 'network') return zh ? '请检查网络连接。' : 'Speech connection failed. Check your network.';
-    if (problem === 'playback') return zh ? '无法播放，请点击重播。' : 'Couldn’t play audio. Tap Replay.';
-    if (problem === 'long') return zh ? '请缩短问题。' : 'Please ask a shorter question.';
-    if (problem === 'no-speech') return zh ? '没听清，请再试一次。' : 'I didn’t catch that. Try again.';
-    if (problem) return zh ? '请检查麦克风并允许访问。' : 'Check your microphone and allow access in site settings.';
-    if (muted) return zh ? '麦克风已静音' : 'Microphone muted';
-    return words || (zh ? '正在聆听… 停顿后自动发送' : 'Listening… Pause to send.');
+  function caption() {
+    if (error) return error;
+    if (v.problem === 'network') return zh ? '请检查网络连接。' : 'Speech connection failed. Check your network.';
+    if (v.problem === 'playback') return zh ? '无法播放，请点击重播。' : 'Couldn’t play audio. Tap Replay.';
+    if (v.problem === 'long') return zh ? '请缩短问题。' : 'Please ask a shorter question.';
+    if (v.problem === 'no-speech') return zh ? '没听清，请再试一次。' : 'I didn’t catch that. Try again.';
+    if (v.problem) return zh ? '请检查麦克风并允许访问。' : 'Check your microphone and allow access in site settings.';
+    if (v.reading) return v.reading;
+    if (v.muted) return zh ? '麦克风已静音' : 'Microphone muted';
+    if (v.words || sending) return v.words;
+    return zh ? '我在听…' : 'Listening…';
   }
 
-  return <div className="voice">
-    <div role="status"><span className={!paused ? 'pulse' : ''} /> {status()}</div>
-    <div className="voice-actions">
-      {supported && <>
-        {problem && !reading && !error
-          ? <button type="button" onClick={() => { setWords(''); setProblem(''); setMuted(false); }}>{zh ? '重试' : 'Try again'}</button>
-          : <button type="button" aria-pressed={muted} onClick={() => { setWords(''); setMuted(!muted); }}>
-            {muted ? (zh ? '取消静音' : 'Unmute') : (zh ? '静音' : 'Mute')}
-          </button>}
-        {reading
-          ? <button type="button" onClick={() => setReading('')}>{zh ? '打断' : 'Interrupt'}</button>
-          : <button type="button" disabled={!reply || sending} onClick={() => { if (problem === 'playback') setProblem(''); setReading(reply!.content); }}>{zh ? '重播' : 'Replay'}</button>}
-      </>}
-      <button type="button" onClick={end}>{zh ? '结束语音' : 'End voice'}</button>
+  if (!v.supported) return <>
+    {children(chat.send)}
+    <div className="voice"><p role="status">{zh ? '请使用 Chrome 或文字聊天。' : 'Voice is unavailable here. Try Chrome or keep typing.'}</p>
+      <button onClick={end}>{zh ? '结束语音' : 'End voice'}</button>
+    </div>
+  </>;
+
+  const stop = zh ? '打断' : 'Interrupt';
+  const mute = v.muted ? (zh ? '取消静音' : 'Unmute') : (zh ? '静音' : 'Mute');
+  const sample = zh ? '试听' : 'Preview';
+  return <div className="voice-room" ref={panel}>
+    <div className="voice voice-top">
+      <button onClick={() => setDetails(!details)} disabled={v.settings} aria-pressed={details}>
+        {details ? (zh ? '返回语音' : 'Back to Pip') : handoff ? (zh ? '查看客服选项' : 'Support options') : (zh ? '聊天记录' : 'View chat')}
+      </button>
+      <button onClick={v.toggleSettings} disabled={sending} aria-expanded={v.settings}>
+        {v.settings ? (zh ? '完成' : 'Done') : (zh ? '语音设置' : 'Voice settings')}
+      </button>
+    </div>
+
+    {v.settings ? (
+      <div className="voice voice-options">
+        <label>{zh ? '声音' : 'Pip’s voice'}
+          <select value={v.voices.some(a => a.name === v.choice.name) ? v.choice.name : ''} onChange={e => v.save({ name: e.target.value })}>
+            <option value="">{zh ? '设备默认' : 'Device default'}</option>
+            {v.voices.map(a => <option key={a.voiceURI} value={a.name}>{a.name} · {a.lang}</option>)}
+          </select>
+        </label>
+        {(['rate', 'pitch'] as const).map(field => (
+          <label key={field}>
+            {field === 'rate' ? (zh ? '语速' : 'Speed') : (zh ? '音调' : 'Pitch')} · {v.choice[field].toFixed(2)}
+            <input type="range" min={field === 'rate' ? 0.8 : 0.85} max={field === 'rate' ? 1.2 : 1.15}
+              step="0.05" value={v.choice[field]} onChange={e => v.save({ [field]: Number(e.target.value) })} />
+          </label>
+        ))}
+        <button onClick={v.reading ? v.interrupt : v.preview}>{v.reading ? stop : sample}</button>
+        <label><input type="checkbox" checked={v.handsFree} onChange={e => v.setHandsFree(e.target.checked)} />
+          {zh ? ' 说话打断（实验性）' : ' Interrupt by speaking · Beta'}
+        </label>
+        <small>{zh ? '播放时保持麦克风开启。建议使用耳机。' : 'Keeps the mic on while Pip speaks. Use headphones to reduce false stops.'}</small>
+      </div>
+    ) : details ? children(async text => { if (!sending) { v.interrupt(); v.ask(text); } }) : (
+      <div className="voice voice-stage">
+        <button className="voice-pip" ref={v.wave} aria-label={v.busy ? (zh ? '点按打断' : 'Tap Pip to interrupt') : mute}
+          onClick={v.busy ? v.interrupt : v.toggleMute} data-mode={v.reading ? 'speak' : sending ? 'pause' : v.muted || v.problem || error ? 'off' : 'listen'}>
+          <img alt="" src="/art/v2/pip-headset.webp" />
+          <span aria-hidden="true">{[12, 21, 34, 20, 43, 29, 16, 33, 14].map((height, i) =>
+            <i key={i} style={{ height, animationDelay: -i * 0.17 + 's' }} />)}</span>
+        </button>
+        <p role="status">{caption()}</p>
+        {v.latest && !sending && <div className="voice-links">
+          <button onClick={() => setDetails(true)}>{zh ? '查看回答' : 'View answer'}</button>
+          {!v.reading && <button onClick={v.more}>{zh ? '读全文' : 'Read more'}</button>}
+        </div>}
+      </div>
+    )}
+
+    <div className="voice voice-actions">
+      {v.problem && !v.reading ? <button onClick={v.retry}>{zh ? '重试' : 'Try again'}</button>
+        : <button aria-pressed={v.muted} onClick={v.toggleMute}>{mute}</button>}
+      {v.busy ? <button onClick={v.interrupt}>{stop}</button>
+        : <button disabled={!v.last || v.settings} onClick={v.replay}>{zh ? '重播' : 'Replay'}</button>}
+      <button onClick={end}>{zh ? '结束语音' : 'End voice'}</button>
     </div>
   </div>;
 }

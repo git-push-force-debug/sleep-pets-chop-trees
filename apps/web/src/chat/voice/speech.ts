@@ -124,3 +124,52 @@ export function speak(text: string, lang: string, choice: Choice, done: () => vo
     synth.cancel();
   };
 }
+
+// This meter never stores audio. It also powers optional hands-free interruption.
+export function meter(element: HTMLElement, interrupt?: () => void) {
+  if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext) return;
+  let closed = false;
+  let stream: MediaStream | undefined;
+  let context: AudioContext | undefined;
+  let frame = 0;
+
+  function close() {
+    closed = true;
+    cancelAnimationFrame(frame);
+    stream?.getTracks().forEach(track => track.stop());
+    void context?.close();
+    element.style.removeProperty('--level');
+  }
+
+  async function start() {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+    if (closed) return close();
+    context = new AudioContext();
+    const analyser = context.createAnalyser();
+    context.createMediaStreamSource(stream).connect(analyser);
+    analyser.fftSize = 1024;
+    const samples = new Float32Array(analyser.fftSize);
+    const startTime = performance.now();
+    let loudSince = 0;
+    let background = 0;
+    function update(now: number) {
+      if (closed) return;
+      analyser.getFloatTimeDomainData(samples);
+      const volume = Math.sqrt(samples.reduce((sum, n) => sum + n * n, 0) / samples.length);
+      element.style.setProperty('--level', String(Math.min(1, volume * 9)));
+      // Learn the speaker bleed first. Ignore short taps and isolated peaks.
+      if (now - startTime < 450) background = Math.max(background, volume);
+      else if (interrupt && volume > Math.max(0.045, background * 1.7)) {
+        if (!loudSince) loudSince = now;
+        if (now - loudSince > 170) return interrupt();
+      } else loudSince = 0;
+      frame = requestAnimationFrame(update);
+    }
+    frame = requestAnimationFrame(update);
+  }
+  // Recognition still works on devices that don't allow a separate audio meter.
+  void start().catch(close);
+  return close;
+}

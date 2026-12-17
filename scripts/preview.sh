@@ -1,18 +1,30 @@
 #!/usr/bin/env bash
-# Preview only the website. Chat uses the existing hosted API and shared data.
+# Deploy this branch's site and API together. The shared services stay in place.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-commit=$(git rev-parse HEAD)
-export VITE_API_URL=/support-api
+export VITE_API_URL=""
 npm run build -w apps/web
-# Keep chat requests same-origin without changing the live API's CORS settings.
-cat > apps/web/dist/vercel.json <<'JSON'
+out=apps/web/dist
+node_modules/.bin/esbuild apps/api/src/vercel.ts --bundle --platform=node --format=esm --target=node20 \
+  --outfile="$out/api/index.mjs" --external:bufferutil --external:utf-8-validate \
+  --banner:js="import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);"
+
+cat > "$out/vercel.json" <<'JSON'
 {
+  "regions": ["iad1"],
+  "functions": { "api/index.mjs": { "maxDuration": 30 } },
   "rewrites": [
-    { "source": "/support-api/chat/:path*", "destination": "https://sleep-pets-chop-trees-api.vercel.app/chat/:path*" },
+    { "source": "/chat/:path*", "destination": "/api" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
 JSON
-vercel link --yes --project sleep-pets-chop-trees --cwd apps/web/dist
-vercel deploy --target preview --yes --cwd apps/web/dist --meta "sourceCommit=$commit"
+# Pass only the required runtime names to Vercel. Never copy .env into the upload.
+keys=(SUPABASE_URL SUPABASE_SECRET_KEY GEMINI_API_KEY GEMINI_MODEL GEMINI_FALLBACK_MODEL
+  DIFY_API_BASE DIFY_DATASET_API_KEY DIFY_PUBLIC_DATASET_ID DIFY_INTERNAL_DATASET_ID
+  DIFY_ADMIN_FAQ_DOCUMENT_ID CHATWOOT_BASE_URL CHATWOOT_WEBSITE_TOKEN CHATWOOT_ACCOUNT_ID SITE_URL ADMIN_URL)
+args=()
+for key in "${keys[@]}"; do args+=(--env "$key"); done
+vercel link --yes --project sleep-pets-chop-trees --cwd "$out"
+node --env-file=.env.local "$(command -v vercel)" deploy --target preview --yes --cwd "$out" \
+  --meta "sourceCommit=$(git rev-parse HEAD)" "${args[@]}"

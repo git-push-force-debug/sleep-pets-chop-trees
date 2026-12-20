@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
+import { Button } from '../Button.tsx';
 import { downloadCsv } from '../csv.ts';
 import { adminApi } from '../data.ts';
 import { CountUp, useToast } from '../motion.tsx';
@@ -104,9 +105,9 @@ export function Analytics() {
     <div className="page stack">
       <div className="row-between">
         <h1>{t.analytics}</h1>
-        <button type="button" className="spct-pill spct-pill-secondary" disabled={exporting || !stats} onClick={() => void exportCsv()}>
+        <Button disabled={exporting || !stats} onClick={() => void exportCsv()}>
           {exporting ? t.exporting : t.exportConversations}
-        </button>
+        </Button>
       </div>
 
       <div className="filters" role="group" aria-label={t.filters}>
@@ -126,7 +127,7 @@ export function Analytics() {
           </select>
         </label>
         {(day || outcome || page) && (
-          <button type="button" className="chip-clear" onClick={() => { setDay(null); setOutcome(''); setPage(''); }}>
+          <button type="button" className="link-btn" onClick={() => { setDay(null); setOutcome(''); setPage(''); }}>
             {day ? t.dayChip(day.slice(5)) : ''}{t.clearFilters}
           </button>
         )}
@@ -180,10 +181,10 @@ export function Analytics() {
             <section className="card stack">
               <h2>{t.outcomesTitle}</h2>
               <HBars label={t.outcomesTitle} items={[
-                { label: t.barPip, value: stats.outcomes.bot, color: 'var(--meadow)', active: outcome === 'bot', onClick: () => setOutcome(outcome === 'bot' ? '' : 'bot') },
+                { label: t.barPip, value: stats.outcomes.bot, color: 'var(--accent)', active: outcome === 'bot', onClick: () => setOutcome(outcome === 'bot' ? '' : 'bot') },
                 { label: t.barWaiting, value: stats.outcomes.waiting, color: 'var(--danger)', onClick: () => navigate('/leads?status=waiting_human') },
-                { label: t.barTeam, value: stats.outcomes.team, color: 'var(--sky)', onClick: () => navigate('/leads?status=human') },
-                { label: t.barResolved, value: stats.outcomes.resolved, color: 'var(--accent-deep)', active: outcome === 'resolved', onClick: () => setOutcome(outcome === 'resolved' ? '' : 'resolved') },
+                { label: t.barTeam, value: stats.outcomes.team, color: 'var(--ink)', onClick: () => navigate('/leads?status=human') },
+                { label: t.barResolved, value: stats.outcomes.resolved, color: 'var(--meadow)', active: outcome === 'resolved', onClick: () => setOutcome(outcome === 'resolved' ? '' : 'resolved') },
               ]} />
             </section>
 
@@ -197,7 +198,7 @@ export function Analytics() {
 
             <section className="card stack chart-wide">
               <h2>{t.topSections}</h2>
-              <HBars label={t.guideSections} items={stats.topSections.map((s) => ({ label: (lang === 'zh' && ZH_TITLES.get(s.url.split('#')[1] ?? '')) || s.title, value: s.count, href: s.url, color: 'var(--sky)' }))} />
+              <HBars label={t.guideSections} items={stats.topSections.map((s) => ({ label: (lang === 'zh' && ZH_TITLES.get(s.url.split('#')[1] ?? '')) || s.title, value: s.count, href: s.url }))} />
             </section>
           </div>
         </>

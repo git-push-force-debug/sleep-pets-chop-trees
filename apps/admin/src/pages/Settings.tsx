@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ZH_DEFAULTS, type VoiceMode } from '../../../../packages/shared/src/api.ts';
-import { RaisedPill } from '../../../../packages/shared/src/ui/RaisedPill.tsx';
+import { Button } from '../Button.tsx';
 import { adminApi } from '../data.ts';
 import { useLang } from '../i18n.tsx';
 import { VoiceSwitch } from './VoiceSwitch.tsx';
@@ -53,7 +53,7 @@ export function Settings() {
         <input type="range" min={0} max={1} step={0.05} value={s.evidenceThreshold} onChange={(e) => setS({ ...s, evidenceThreshold: Number(e.target.value) })} />
       </label>
       {msg && <p className={msg.ok ? 'ok' : 'alert'} role={msg.ok ? 'status' : 'alert'}>{msg.text}</p>}
-      <RaisedPill type="submit">{t.saveSettings}</RaisedPill>
+      <Button type="submit" variant="primary">{t.saveSettings}</Button>
     </form>
   );
 }

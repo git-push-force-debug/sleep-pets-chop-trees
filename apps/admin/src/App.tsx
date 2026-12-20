@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router';
-import { RaisedPill } from '../../../packages/shared/src/ui/RaisedPill.tsx';
 import type { AdminAuth } from './auth.ts';
+import { Button } from './Button.tsx';
 import { Analytics } from './pages/Analytics.tsx';
 import { PageIn, ToastProvider } from './motion.tsx';
 import { Inbox } from './pages/Inbox.tsx';
@@ -25,14 +25,13 @@ function SignIn({ auth, refused }: { auth: AdminAuth; refused?: boolean }) {
   return (
     <main className="signin">
       <form onSubmit={submit} className="signin-card">
-        <img src="/art/mascot.png" alt="" width="96" height="96" />
         <LangSwitch className="signin-lang" />
         <h1>{t.signInTitle}</h1>
         {refused && <p className="alert" role="alert">{t.notOnTeam}</p>}
         {error && <p className="alert" role="alert">{error}</p>}
         <label>{t.email}<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required /></label>
         <label>{t.password}<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required /></label>
-        <RaisedPill type="submit">{t.signIn}</RaisedPill>
+        <Button type="submit" variant="primary">{t.signIn}</Button>
       </form>
     </main>
   );

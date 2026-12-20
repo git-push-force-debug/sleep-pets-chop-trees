@@ -5,6 +5,7 @@ import { BotReply } from '../../../../packages/shared/src/ui/BotReply.tsx';
 import { ticketLabel } from '../../../../packages/shared/src/api.ts';
 import { chatwootUrl } from '../links.ts';
 import { supabase, type Agent } from '../auth.ts';
+import { Button } from '../Button.tsx';
 import { adminApi, chatCode, useFirstQuestions, useSessions, type SessionRow } from '../data.ts';
 import { useToast } from '../motion.tsx';
 import { currentStrings, useLang } from '../i18n.tsx';
@@ -101,21 +102,21 @@ function Conversation({ session, agent, onChanged }: { session: SessionRow; agen
         <div className="conv-actions">
           {!resolved && (
             <>
-              <button type="button" className="spct-pill spct-pill-secondary" disabled={!!busy} onClick={() => run('ask', () => post('ask-resolved'))}>
+              <Button disabled={!!busy} onClick={() => run('ask', () => post('ask-resolved'))}>
                 {t.askIfSolved}
-              </button>
-              <button type="button" className="spct-pill spct-pill-green" disabled={!!busy} onClick={() => run('resolve', () => post('resolve'))}>
+              </Button>
+              <Button variant="primary" disabled={!!busy} onClick={() => run('resolve', () => post('resolve'))}>
                 {t.resolve}
-              </button>
+              </Button>
             </>
           )}
           {session.bot_paused && !resolved && (
-            <button type="button" className="spct-pill spct-pill-secondary" disabled={!!busy} onClick={() => run('back', () => post('hand-back'))}>
+            <Button disabled={!!busy} onClick={() => run('back', () => post('hand-back'))}>
               {t.handBack}
-            </button>
+            </Button>
           )}
           {session.chatwoot_display_id && (
-            <a className="spct-pill spct-pill-secondary" href={chatwootUrl(session.chatwoot_display_id)} target="_blank" rel="noopener noreferrer">{t.openChatwoot}</a>
+            <a className="button button-secondary" href={chatwootUrl(session.chatwoot_display_id)} target="_blank" rel="noopener noreferrer">{t.openChatwoot}</a>
           )}
         </div>
       </header>
@@ -125,7 +126,7 @@ function Conversation({ session, agent, onChanged }: { session: SessionRow; agen
             <div key={m.id} className="t-bot"><span className="who">{t.pipBot}</span><BotReply reply={m.reply} onSuggestion={() => {}} onHandoff={() => {}} handoffDisabled showSuggestions={false} /></div>
           ) : (
             <div key={m.id} className={`t-${m.role}`}>
-              {m.role !== 'system' && <span className="who">{m.role === 'user' ? session.roblox_username ?? t.player : t.teamSuffix(m.agent_name ?? t.teamName)}</span>}
+              {m.role !== 'system' && <span className="who">{m.role === 'user' ? session.roblox_username ?? t.player : m.role === 'bot' ? t.pipBot : t.teamSuffix(m.agent_name ?? t.teamName)}</span>}
               <p>{m.content}</p>
             </div>
           ),
@@ -147,14 +148,14 @@ function Conversation({ session, agent, onChanged }: { session: SessionRow; agen
           }}
         />
         <div className="reply-row">
-          <button type="button" className="spct-pill spct-pill-secondary" disabled={!!busy || resolved}
+          <Button disabled={!!busy || resolved}
             onClick={() => run('suggest', async () => setDraft((await adminApi<{ text: string }>(`/admin/sessions/${session.id}/suggest`, { method: 'POST' })).text))}>
             {busy === 'suggest' ? t.thinking : t.suggestReply}
-          </button>
+          </Button>
           <span className="hint">{t.replyHint(agent.display_name)}</span>
-          <button type="submit" className="spct-pill spct-pill-primary" disabled={!draft.trim() || !!busy || resolved}>
+          <Button type="submit" variant="primary" disabled={!draft.trim() || !!busy || resolved}>
             {busy === 'reply' ? t.sending : t.send}
-          </button>
+          </Button>
         </div>
         {note && <p className="alert" role="alert">{note}</p>}
       </form>
@@ -216,7 +217,7 @@ export function Inbox({ agent }: { agent: Agent }) {
               <button type="button" className={`row ${selected === s.id ? 'on' : ''}`} onClick={() => setSelected(s.id)}>
                 <span className="row-top">
                   <b>{s.roblox_username ?? t.chat(chatCode(s.id))}</b>
-                  {s.status === 'waiting_human' && <span className="wait">⏱ {waited(s.handoff_at)}</span>}
+                  {s.status === 'waiting_human' && <span className="wait">{waited(s.handoff_at)}</span>}
                 </span>
                 <span className="row-sub">
                   {[s.chatwoot_display_id ? t.ticket(ticketLabel(s.chatwoot_display_id)) : t.pipOnly, s.roblox_username && t.chat(chatCode(s.id)), new Date(s.updated_at).toLocaleString(locale)].filter(Boolean).join(' · ')}

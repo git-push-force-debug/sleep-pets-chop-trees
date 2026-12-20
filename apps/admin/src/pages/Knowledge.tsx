@@ -6,7 +6,7 @@ import creatorZh from '../../../../content/guide.creator.zh.json' with { type: '
 import guideZhJson from '../../../../content/guide.public.zh.json' with { type: 'json' };
 import type { Guide } from '../../../../packages/shared/src/guide.ts';
 import { cjkEmphasis } from '../../../../packages/shared/src/ui/Markdown.tsx';
-import { RaisedPill } from '../../../../packages/shared/src/ui/RaisedPill.tsx';
+import { Button } from '../Button.tsx';
 import { adminApi } from '../data.ts';
 import { useLang } from '../i18n.tsx';
 
@@ -81,7 +81,7 @@ export function Knowledge() {
         <form onSubmit={save} className="stack">
           <label>{t.question}<input value={draft.question} onChange={(e) => setDraft({ ...draft, question: e.target.value })} required minLength={3} maxLength={300} /></label>
           <label>{t.answer}<textarea value={draft.answer} onChange={(e) => setDraft({ ...draft, answer: e.target.value })} rows={3} required minLength={3} maxLength={3000} /></label>
-          <div className="row"><RaisedPill type="submit">{draft.id ? t.saveChanges : t.addAnswer}</RaisedPill>{draft.id && <button type="button" className="link-btn" onClick={() => setDraft({ question: '', answer: '' })}>{t.cancel}</button>}</div>
+          <div className="row-wrap"><Button type="submit" variant="primary">{draft.id ? t.saveChanges : t.addAnswer}</Button>{draft.id && <button type="button" className="link-btn" onClick={() => setDraft({ question: '', answer: '' })}>{t.cancel}</button>}</div>
         </form>
         <ul className="plain">
           {faq.map((f) => (

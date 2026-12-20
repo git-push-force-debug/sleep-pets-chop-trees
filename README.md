@@ -6,7 +6,7 @@ The official guide website for the Roblox game *Sleep Pets & Chop Trees*. It inc
 
 ## How it works
 
-There are three small apps. The website and the admin page never talk to each other. Both talk to one API, and only the API holds the secret keys.
+There are three small apps. The website and the admin page never talk to each other. Both send their work to one API, and only the API holds the secret keys.
 
 ```mermaid
 flowchart LR
@@ -15,12 +15,16 @@ flowchart LR
   Web --> API[API<br/>apps/api]
   Admin --> API
   API --> DB[(Supabase<br/>chats and settings)]
+  Web -. sign-in and live updates .-> DB
+  Admin -. sign-in and live updates .-> DB
   API --> Dify[Dify<br/>searches the game guide]
   API --> Gemini[Gemini<br/>writes the answer]
   API --> Chatwoot[Chatwoot<br/>a person replies]
   API -. one-time pass .-> Eleven[ElevenLabs<br/>paid voice]
   Web -. live voice call .-> Eleven
 ```
+
+Both apps also use Supabase directly to sign in and to read chats as they change. Database rules let players read only their own chat, and only the team can read the rest.
 
 **When a player types a question**
 1. The website sends it to the API.

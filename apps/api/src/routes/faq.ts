@@ -50,7 +50,11 @@ export function registerFaqRoutes(app: FastifyInstance, deps: Deps) {
     };
   });
 
-  app.get('/admin/faq', agent, async () => ({ entries: (await deps.store.listFaq()).filter((f) => f.status !== 'dismissed') }));
+  app.get('/admin/faq', agent, async () => {
+    const rows = (await deps.store.listFaq()).filter((f) => f.status !== 'dismissed');
+    // The admin is on another address, so its guide links need the website's address in front.
+    return { entries: rows.map((f) => ({ ...f, source_url: f.source_url && deps.env.SITE_URL + f.source_url })) };
+  });
 
   // "Find common questions": saves drafts only. Nothing reaches players until the team publishes it.
   app.post('/admin/faq/find', agent, async (_req, reply) => {

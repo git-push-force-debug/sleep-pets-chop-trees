@@ -180,19 +180,24 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .spct-chip:hover { border-color: #9ca3af; background: var(--paper-deep); transform: none; }
 
 /* ---- Knowledge ---- */
-/* .page.knowledge outranks .stack, so the page really is a grid; cards fill their column */
-.page.knowledge { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
-.page.knowledge > :not(section), .page.knowledge > section:last-of-type { grid-column: 1 / -1; }
-.gap, .faq { display: flex; justify-content: space-between; align-items: center; gap: 4px 12px; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--line); }
-.gap:first-child, .faq:first-child { border-top: 0; }
-.faq { flex-direction: column; align-items: flex-start; }
-.faq b { font-weight: 600; }
+.gap { display: flex; justify-content: space-between; align-items: center; gap: 4px 12px; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--line); }
+.gap:first-child { border-top: 0; }
 .gap-actions { display: flex; gap: 8px; }
 .guide-sec { border-top: 1px solid var(--line); }
 .guide-sec summary { min-height: 44px; display: flex; align-items: center; font-weight: 500; cursor: pointer; }
 .prose { overflow-x: auto; line-height: 1.6; }
 .prose table { border-collapse: collapse; font-size: 13px; }
 .prose th, .prose td { padding: 6px 8px; border-top: 1px solid var(--line); text-align: left; }
+
+/* ---- FAQ ---- */
+.faq { display: flex; flex-direction: column; gap: 12px; padding: 16px 0; border-top: 1px solid var(--line); }
+.faq:first-child { padding-top: 0; border-top: 0; }
+.faq:last-child { padding-bottom: 0; }
+.faq p:not(.wait, .hint) { margin-top: 4px; color: var(--ink-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
+.faq .wait { display: inline-block; margin-top: 6px; }
+/* English on the left, 中文 on the right. One below the other on small screens. */
+.faq-languages { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px 28px; }
+.faq-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 /* ---- Ask AI ---- */
 .page.ask-ai { max-width: 860px; min-height: 100vh; padding-bottom: 0; }
@@ -266,7 +271,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .hbars li.on .hbar-btn { color: var(--ink); font-weight: 600; }
 
 /* ---- Smaller screens ---- */
-@media (max-width: 1100px) { .page.knowledge { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 900px) {
   .shell { align-content: flex-start; } /* no empty gap between the menu and a short page */
   .rail { flex: 1 1 100%; flex-direction: row; flex-wrap: wrap; align-items: center; position: static; height: auto; padding: 12px; border-right: 0; border-bottom: 1px solid var(--line); }

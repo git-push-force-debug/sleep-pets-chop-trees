@@ -5,6 +5,7 @@ import { Button } from './Button.tsx';
 import { AskAi } from './pages/AskAi.tsx';
 import { Analytics } from './pages/Analytics.tsx';
 import { PageIn, ToastProvider } from './motion.tsx';
+import { Faq } from './pages/Faq.tsx';
 import { Inbox } from './pages/Inbox.tsx';
 import { Knowledge } from './pages/Knowledge.tsx';
 import { Leads } from './pages/Leads.tsx';
@@ -55,6 +56,7 @@ export function AdminRoutes({ auth }: { auth: AdminAuth }) {
         <NavLink to="/" end>{t.nav.inbox}</NavLink>
         <NavLink to="/leads">{t.nav.leads}</NavLink>
         <NavLink to="/knowledge">{t.nav.knowledge}</NavLink>
+        <NavLink to="/faq">{t.nav.faq}</NavLink>
         <NavLink to="/analytics">{t.nav.analytics}</NavLink>
         <NavLink to="/ask-ai">{t.nav.askAi}</NavLink>
         {admin && <NavLink to="/team">{t.nav.team}</NavLink>}
@@ -71,6 +73,7 @@ export function AdminRoutes({ auth }: { auth: AdminAuth }) {
           <Route index element={<Inbox agent={auth.agent} />} />
           <Route path="leads" element={<Leads />} />
           <Route path="knowledge" element={<Knowledge />} />
+          <Route path="faq" element={<Faq />} />
           <Route path="analytics" element={<Analytics />} />
           <Route path="ask-ai" element={<AskAi />} />
           {admin && <Route path="team" element={<Team me={auth.agent.user_id} />} />}

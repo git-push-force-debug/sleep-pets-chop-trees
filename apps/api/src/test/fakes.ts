@@ -77,21 +77,23 @@ export function createFakeStore() {
     getChatwootContact: async (userId) => (contacts.has(userId) ? { auth_token: contacts.get(userId)! } : null),
     saveChatwootContact: async (userId, token) => void contacts.set(userId, token),
     listSessions: async (statuses, limit) => sessions.filter((s) => statuses.includes(s.status)).slice(0, limit),
-    statsData: async () => ({ sessions, messages }),
-    messagesForSessions: async (ids) => messages.filter((m) => ids.includes(m.session_id)),
-    listFaq: async () => faq,
+    listLeads: async (limit) => sessions.filter((s) => s.handoff_at).sort((a, b) => b.handoff_at!.localeCompare(a.handoff_at!)).slice(0, limit),
+    statsData: async (from, to) => {
+      const kept = sessions.filter((s) => s.created_at >= from && s.created_at < to);
+      return { sessions: kept, messages: messages.filter((m) => kept.some((s) => s.id === m.session_id)) };
+    },
+    listFaq: async () => structuredClone(faq), // copies, like rows from a real database
     createFaq: async (row) => {
-      const created: FaqRow = { id: id(), dify_segment_id: null, created_at: now(), updated_at: now(), ...row };
+      const created: FaqRow = {
+        id: id(), status: 'published', asked_count: 0, question_zh: null, answer_zh: null, source_url: null,
+        dify_segment_id: null, created_at: now(), updated_at: now(), ...row,
+      };
       faq.push(created);
       return created;
     },
     updateFaq: async (fid, patch) => {
       const row = faq.find((x) => x.id === fid);
       return row ? Object.assign(row, patch) : null;
-    },
-    deleteFaq: async (fid) => {
-      const i = faq.findIndex((x) => x.id === fid);
-      return i < 0 ? null : faq.splice(i, 1)[0]!;
     },
     listGaps: async () => gapRows.filter((g) => !g.resolved),
     resolveGap: async (gid) => {

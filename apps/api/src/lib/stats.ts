@@ -1,4 +1,7 @@
+import { topQuestions } from './questions.ts';
 import type { MessageRow, SessionRow } from './store.ts';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const minutes = (from: string, to: string) => (new Date(to).getTime() - new Date(from).getTime()) / 60_000;
 
@@ -28,13 +31,27 @@ export function filterSessions(sessions: SessionRow[], { outcome, page }: StatsF
   });
 }
 
-export function computeStats(sessions: SessionRow[], messages: MessageRow[]) {
+/** The dates to count. `offset` is the viewer's time zone in minutes (as in `Date.getTimezoneOffset`), so "a day" is their day. */
+export interface StatsRange { from: string; to: string; offset: number }
+
+/** The equally long period just before this one. */
+export function previousRange({ from, to, offset }: StatsRange): StatsRange {
+  const start = new Date(from).getTime();
+  return { from: new Date(start - (new Date(to).getTime() - start)).toISOString(), to: from, offset };
+}
+
+export function computeStats(sessions: SessionRow[], messages: MessageRow[], { from, to, offset }: StatsRange) {
+  const dayOf = (time: number) => new Date(time - offset * 60_000).toISOString().slice(0, 10);
+  // Start with every day at 0, so quiet days show up in the chart too.
   const perDay = new Map<string, { count: number; handed: number }>();
+  const last = new Date(to).getTime() - 1;
+  for (let time = new Date(from).getTime(); time <= last; time += DAY_MS) perDay.set(dayOf(time), { count: 0, handed: 0 });
+  perDay.set(dayOf(last), { count: 0, handed: 0 });
   for (const s of sessions) {
-    const day = perDay.get(s.created_at.slice(0, 10)) ?? { count: 0, handed: 0 };
+    const day = perDay.get(dayOf(new Date(s.created_at).getTime()));
+    if (!day) continue;
     day.count += 1;
     if (s.handoff_at) day.handed += 1;
-    perDay.set(s.created_at.slice(0, 10), day);
   }
 
   const handed = sessions.filter((s) => s.handoff_at);
@@ -58,7 +75,7 @@ export function computeStats(sessions: SessionRow[], messages: MessageRow[]) {
   }
 
   return {
-    chatsPerDay: [...perDay].sort(([a], [b]) => a.localeCompare(b)).map(([date, d]) => ({ date, ...d })),
+    chatsPerDay: [...perDay].map(([date, d]) => ({ date, ...d })),
     outcomes: {
       bot: sessions.filter((s) => !s.handoff_at).length,
       waiting: sessions.filter((s) => s.status === 'waiting_human').length,
@@ -71,5 +88,6 @@ export function computeStats(sessions: SessionRow[], messages: MessageRow[]) {
     medianResolutionMinutes: median(resolutions),
     feedback: { up: bot.filter((m) => m.feedback === 1).length, down: bot.filter((m) => m.feedback === -1).length },
     topSections: [...sections.values()].sort((a, b) => b.count - a.count).slice(0, 6),
+    topQuestions: topQuestions(messages),
   };
 }

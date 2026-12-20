@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { RaisedPill } from '../../../../packages/shared/src/ui/RaisedPill.tsx';
+import { Button } from '../Button.tsx';
 import { adminApi } from '../data.ts';
 import { useLang } from '../i18n.tsx';
 
@@ -57,9 +57,9 @@ export function Team({ me }: { me: string }) {
             <option value="agent">{t.roleTitle.agent}</option><option value="admin">{t.roleTitle.admin}</option>
           </select>
         </label>
-        <RaisedPill type="submit">{t.addTeammate}</RaisedPill>
+        <Button type="submit" variant="primary">{t.addTeammate}</Button>
       </form>
-      <table className="table">
+      <div className="table-wrap"><table className="table">
         <thead><tr><th scope="col">{t.name}</th><th scope="col">{t.email}</th><th scope="col">{t.roleLabel}</th><th scope="col"><span className="spct-sr-only">{t.actions}</span></th></tr></thead>
         <tbody>
           {team.map((m) => (
@@ -83,7 +83,7 @@ export function Team({ me }: { me: string }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
     </div>
   );
 }

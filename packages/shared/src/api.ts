@@ -20,6 +20,9 @@ export interface ChatMessage {
   feedback: 1 | -1 | null;
 }
 
+/** Which voice Pip uses. 'free' is the browser's own voice. 'paid' is ElevenLabs. */
+export type VoiceMode = 'free' | 'paid';
+
 export interface PublicSettings {
   greeting: string;
   starterQuestions: string[];
@@ -29,6 +32,18 @@ export interface PublicSettings {
   greetingZh?: string;
   starterQuestionsZh?: string[];
   offlineMessageZh?: string;
+  /** Missing means 'free', so nobody is charged by accident. */
+  voiceMode?: VoiceMode;
+}
+
+/** One answer in "Popular questions" on the website. */
+export interface PublicFaq {
+  id: string;
+  question: string;
+  answer: string;
+  questionZh: string | null;
+  answerZh: string | null;
+  sourceUrl: string | null;
 }
 
 export const ZH_DEFAULTS = {

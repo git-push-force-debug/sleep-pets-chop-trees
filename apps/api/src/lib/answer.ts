@@ -4,6 +4,7 @@ import { VoiceStart, BlockSchema, GeminiAnswerSchema, type Block, type BotReply,
 import { CHAPTER_SLUGS, type GuideImage } from '../../../../packages/shared/src/guide.ts';
 import type { Deps } from '../app.ts';
 import type { Evidence } from './dify.ts';
+import { answersSmartQuestion } from './questions.ts';
 import { buildContents, replyLang, SYSTEM_PROMPT, VOICE_PROMPT, type Lang } from './prompt.ts';
 
 const HUMAN_INTENTS = new Set(['wants_human', 'account_or_purchase', 'bug_report']);
@@ -59,7 +60,7 @@ function repair<T>(schema: z.ZodType<T>, value: unknown): T | null {
 
 const BLOCK_BY_TYPE = new Map(BlockSchema.options.map((o) => [o.shape.type.value as string, o]));
 
-export function coerceAnswer(raw: unknown): GeminiAnswer | null {
+export function coerceAnswer(raw: unknown, mayAsk = true): GeminiAnswer | null {
   if (!raw || typeof raw !== 'object') return null;
   const input = structuredClone(raw) as Record<string, unknown>;
   const blocks = (Array.isArray(input.blocks) ? input.blocks : [])
@@ -68,9 +69,21 @@ export function coerceAnswer(raw: unknown): GeminiAnswer | null {
       const option = BLOCK_BY_TYPE.get((b as { type?: string })?.type ?? '');
       return option ? repair(option as z.ZodType<Block>, b) : null;
     })
-    .filter((b): b is Block => b !== null);
+    .filter((b): b is Block => b !== null && (mayAsk || b.type !== 'choices'));
   if (!blocks.length) return null;
   return repair(GeminiAnswerSchema, { ...input, blocks, suggestions: Array.isArray(input.suggestions) ? input.suggestions.slice(0, 3) : [] });
+}
+
+const BIOMES = ['Grassland', 'Savanna', 'Snowland', 'Desert', 'Prehistoric', 'Enchanted Grove'];
+
+/** "Which biome?" always gets the same six buttons, because Gemini sometimes sends only one button or none. */
+export function fillBiomeButtons(raw: unknown, lang: Lang, glossary: Record<string, string>): unknown {
+  const answer = raw as { missing_detail?: string; blocks?: { type: string; question?: string }[] } | null;
+  if (answer?.missing_detail !== 'biome' || answer.blocks?.some((b) => b.type !== 'choices')) return raw;
+  const zh = lang === 'zh';
+  const question = answer.blocks?.[0]?.question || (zh ? '你说的是哪个生态区？' : 'Which biome do you mean?');
+  const options = BIOMES.map((name) => (zh && glossary[name] ? `${glossary[name]}（${name}）` : name));
+  return { ...answer, blocks: [{ type: 'choices', question, options }] };
 }
 
 export function sanitize(
@@ -85,6 +98,9 @@ export function sanitize(
   const allowedImages = new Set(evidence.flatMap((e) => e.imageIds).filter((id) => guideImages[id]));
   const usedImages = new Set<string>();
   const blocks: Block[] = [];
+  // A Smart Question stands alone: no pictures, sources or follow-up buttons until the player answers it.
+  const ask = !offerHuman && a.blocks.find((b) => b.type === 'choices');
+  if (ask) return { blocks: [ask], suggestions: [], sources: [], images: [], ...(a.spoken && { spoken: a.spoken }) };
   for (const block of a.blocks) {
     if (block.type === 'images') {
       const imageIds = block.imageIds.filter((id) => allowedImages.has(id));
@@ -96,7 +112,7 @@ export function sanitize(
         usedImages.add(imageId);
         blocks.push(block);
       } else blocks.push(rest);
-    } else if (block.type !== 'handoff') {
+    } else if (block.type !== 'handoff' && block.type !== 'choices') {
       blocks.push(block);
     }
   }
@@ -135,6 +151,7 @@ export function replyToText(reply: BotReply): string {
         case 'callout': return b.text;
         case 'card': return [b.title, ...b.facts.map((f) => `${f.label}: ${f.value}`)].join(', ');
         case 'handoff': return b.reason;
+        case 'choices': return `${b.question} (${b.options.join(' / ')})`;
         case 'images': return '';
       }
     })
@@ -145,7 +162,7 @@ export function replyToText(reply: BotReply): string {
 export const cacheKey = (datasetId: string, question: string) =>
   createHash('sha256').update(`${datasetId}\n${question.trim().toLowerCase().replace(/\s+/g, ' ')}`).digest('hex');
 
-async function retrieveEvidence(deps: Deps, question: string, datasetIds: string[]): Promise<Evidence[]> {
+export async function retrieveEvidence(deps: Deps, question: string, datasetIds: string[]): Promise<Evidence[]> {
   const all: Evidence[] = [];
   for (const datasetId of datasetIds) {
     const key = cacheKey(datasetId, question);
@@ -160,15 +177,24 @@ async function retrieveEvidence(deps: Deps, question: string, datasetIds: string
   return all.filter((e) => e.score > 0).sort((x, y) => y.score - x.score).slice(0, TOP_K);
 }
 
+/** One earlier chat line. `options` are the Smart Question buttons Pip showed with it. */
+export interface HistoryLine { role: 'user' | 'bot'; text: string; options?: string[] }
+
 export async function answerQuestion(
   deps: Deps,
-  input: { question: string; history: { role: 'user' | 'bot'; text: string }[]; datasetIds?: string[]; lang?: Lang; onVoice?: (line: string) => void; threshold?: number },
-): Promise<{ reply: BotReply; offerHuman: boolean; topScore: number; answerFound: boolean }> {
+  input: { question: string; history: HistoryLine[]; datasetIds?: string[]; lang?: Lang; onVoice?: (line: string) => void; threshold?: number },
+): Promise<{ reply: BotReply; offerHuman: boolean; topScore: number; answerFound: boolean; searched: string }> {
   const threshold = input.threshold ?? (await deps.store.getSettings()).evidenceThreshold;
-  const evidence = await retrieveEvidence(deps, input.question, input.datasetIds ?? [deps.env.DIFY_PUBLIC_DATASET_ID]);
+  // After a Smart Question, "Savanna" alone would find the wrong guide pages: search for the first question plus the answer.
+  const asked = input.history.at(-1)?.options;
+  const firstQuestion = asked && answersSmartQuestion(input.question, asked) ? input.history.at(-2)?.text : undefined;
+  const searched = firstQuestion ? `${firstQuestion} ${input.question}` : input.question;
+  const evidence = await retrieveEvidence(deps, searched, input.datasetIds ?? [deps.env.DIFY_PUBLIC_DATASET_ID]);
   const topScore = evidence[0]?.score ?? 0;
-  const lang = replyLang(input.question, input.lang);
-  const contents = buildContents(input.question, input.history, evidence, lang, deps.guideZh.glossary);
+  const lang = replyLang(searched, input.lang);
+  const contents = buildContents(input.question, input.history, evidence, lang, deps.guideZh.glossary, firstQuestion);
+  // Never two Smart Questions in a row: after the player answers, Pip must answer too.
+  const parse = (raw: unknown) => (asked ? coerceAnswer(raw, false) : coerceAnswer(fillBiomeButtons(raw, lang, deps.guideZh.glossary)));
   // Only release a complete spoken field backed by a matching guide section.
   // Uncertain answers and support requests wait for the server's final decision.
   function preview(raw: unknown) {
@@ -180,8 +206,8 @@ export async function answerQuestion(
     input.onVoice?.(line.spoken);
   }
   const answer = input.onVoice
-    ? await deps.gemini.generate(VOICE_PROMPT, contents, coerceAnswer, preview)
-    : await deps.gemini.generate(SYSTEM_PROMPT, contents, coerceAnswer);
+    ? await deps.gemini.generate(VOICE_PROMPT, contents, parse, preview)
+    : await deps.gemini.generate(SYSTEM_PROMPT, contents, parse);
   const offerHuman = decideHandoff(answer, topScore, threshold);
   return {
     reply: lang === 'zh'
@@ -190,5 +216,6 @@ export async function answerQuestion(
     offerHuman,
     topScore,
     answerFound: answer.answer_found && topScore >= threshold,
+    searched,
   };
 }

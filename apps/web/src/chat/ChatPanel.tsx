@@ -1,3 +1,4 @@
+import { usePaidVoice } from './voice/paid/usePaidVoice.ts';
 import { useVoice } from './voice/useVoice.ts';
 import './voice/voice.css';
 import { AnimatePresence, motion } from 'motion/react';
@@ -5,6 +6,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ticketLabel, type ChatMessage } from '../../../../packages/shared/src/api.ts';
 import { BotReply } from '../../../../packages/shared/src/ui/BotReply.tsx';
 import { CheckIcon, CloseIcon, PersonIcon, SendIcon, ThumbIcon } from '../../../../packages/shared/src/ui/icons.tsx';
+import { Typewriter } from '../../../../packages/shared/src/ui/Typewriter.tsx';
 import { usePrefersReducedMotion } from '../../../../packages/shared/src/ui/motion.ts';
 import { RaisedPill } from '../../../../packages/shared/src/ui/RaisedPill.tsx';
 import { LangSwitch, useLang } from '../i18n.tsx';
@@ -103,6 +105,7 @@ function Handoff({ chat, onDone }: { chat: Chat; onDone: () => void }) {
   );
 }
 
+const SPEAKING_PACE = 18; // Letters per second, about as fast as Pip talks
 const BURST = [0, 60, 120, 180, 240, 300];
 
 function Feedback({ chat, m }: { chat: Chat; m: ChatMessage }) {
@@ -146,6 +149,22 @@ function Feedback({ chat, m }: { chat: Chat; m: ChatMessage }) {
   );
 }
 
+/** A line from a live call. Pip's words type out while Pip says them. */
+function SpokenLine({ m }: { m: ChatMessage }) {
+  const reduced = usePrefersReducedMotion();
+  const mine = m.role === 'user';
+  return (
+    <motion.div className={`bubble ${mine ? 'me' : 'bot spoken'}`} initial={reduced ? false : { opacity: 0, y: 10, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ type: 'spring', stiffness: 420, damping: 32 }}>
+      {mine || reduced ? m.content : <>
+        {/* Invisible full text, so the bubble opens at its final size and nothing jumps. */}
+        <span className="spoken-size" aria-hidden="true">{m.content}</span>
+        <Typewriter markdown={m.content} animate pace={SPEAKING_PACE} />
+      </>}
+    </motion.div>
+  );
+}
+
 function Message({ m, chat, animate, latest, onHandoff }: { m: ChatMessage; chat: Chat; animate: boolean; latest: boolean; onHandoff: () => void }) {
   const { t } = useLang();
   if (m.role === 'user') return <div className="bubble me">{m.content}</div>;
@@ -170,7 +189,7 @@ function Message({ m, chat, animate, latest, onHandoff }: { m: ChatMessage; chat
       showSuggestions={latest && !paused}
       onResolve={(solved) => void chat.resolve(solved)}
       askActive={latest && chat.state.session?.status !== 'resolved' && !chat.state.sending}
-      footer={m.reply.ask ? undefined : <Feedback chat={chat} m={m} />}
+      footer={m.reply.ask || m.reply.blocks.some((b) => b.type === 'choices') ? undefined : <Feedback chat={chat} m={m} />}
     />
   ) : (
     <div className="bubble bot">{m.content}</div>
@@ -178,8 +197,9 @@ function Message({ m, chat, animate, latest, onHandoff }: { m: ChatMessage; chat
 }
 
 export function ChatPanel({ chat, onClose, variant = 'sheet', handoffSignal = 0 }: { chat: Chat; onClose?: () => void; variant?: 'sheet' | 'page'; handoffSignal?: number }) {
-  const { session, messages, sending, error, ready, fresh } = chat.state;
+  const { session, sending, error, ready, fresh } = chat.state;
   const [voice, setVoice] = useState(false);
+  const [paidFailed, setPaidFailed] = useState(false);
   const [text, setText] = useState('');
   const [askingPerson, setAskingPerson] = useState(false);
   const [toast, setToast] = useState(false);
@@ -195,7 +215,22 @@ export function ChatPanel({ chat, onClose, variant = 'sheet', handoffSignal = 0 
   useEffect(() => {
     if (!canTalk) setVoice(false);
   }, [canTalk]);
-  const mic = useVoice(chat, lang === 'zh', voice && canTalk, () => setVoice(false));
+  useEffect(() => {
+    if (!voice) setPaidFailed(false); // Try Paid again the next time voice is turned on.
+  }, [voice]);
+
+  // The admin's Free / Paid switch picks one of these. Only the chosen one is ever active.
+  const paid = chat.settings?.voiceMode === 'paid' && !paidFailed;
+  const freeVoice = useVoice(chat, lang === 'zh', voice && canTalk && !paid, () => setVoice(false));
+  const paidVoice = usePaidVoice(chat, lang === 'zh', voice && canTalk && paid, {
+    end: () => setVoice(false),
+    useFree: () => setPaidFailed(true),
+    talkToPerson: () => setAskingPerson(true),
+  });
+  const mic = paid ? paidVoice : freeVoice;
+  // Show the live call under the saved chat, without showing a saved line twice.
+  const live = paidVoice.lines;
+  const messages = [...chat.state.messages.filter((m) => !live.some((line) => line.id === m.id)), ...live];
   const send = voice && canTalk && !mic.notice ? mic.ask : chat.send;
   const agentCount = messages.filter((m) => m.role === 'agent').length;
   const seenAgents = useRef(agentCount);
@@ -280,8 +315,8 @@ export function ChatPanel({ chat, onClose, variant = 'sheet', handoffSignal = 0 
             </div>
           </div>
         )}
-        {messages.map((m, i) => (
-          <Message key={m.id} m={m} chat={{ ...chat, send }} animate={!voice && fresh.includes(m.id)} latest={i === messages.length - 1} onHandoff={() => setAskingPerson(true)} />
+        {messages.map((m, i) => live.includes(m) && !m.reply ? <SpokenLine key={m.id} m={m} /> : (
+          <Message key={m.id} m={m} chat={{ ...chat, send }} animate={live.includes(m) || (!voice && fresh.includes(m.id))} latest={i === messages.length - 1} onHandoff={() => setAskingPerson(true)} />
         ))}
         {voice && mic.words && <div className="bubble me">{mic.words}</div>}
         {voice && mic.preview && <div className="bubble bot">{mic.preview}</div>}

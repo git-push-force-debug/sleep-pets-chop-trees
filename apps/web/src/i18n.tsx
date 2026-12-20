@@ -57,6 +57,8 @@ const en = {
   inChapter: 'In this chapter',
   sectionsLabel: 'Sections',
   guideEyebrow: 'Guide',
+  popularQuestions: 'Popular questions',
+  readInGuide: 'Read more in the guide →',
   stillUnsure: 'Still unsure? Ask Pip — it reads this guide.',
   askPip: 'Ask Pip',
 
@@ -166,6 +168,8 @@ const zh: Strings = {
   inChapter: '本章内容',
   sectionsLabel: '小节',
   guideEyebrow: '指南',
+  popularQuestions: '热门问题',
+  readInGuide: '在指南中查看更多 →',
   stillUnsure: '还是不确定？问问 Pip，它读过这本指南。',
   askPip: '问 Pip',
 

@@ -71,16 +71,16 @@ export function CountUp({ value }: { value: string }) {
   return <>{shown.toFixed(decimals)}{match[2]}</>;
 }
 
-/** Page change (M3, desktop-sized): the new page slides in from the right as a card. */
+/** Page change: the new page fades in. */
 export function PageIn({ id, children }: { id: string; children: ReactNode }) {
   const reduced = usePrefersReducedMotion();
   return (
     <motion.div
       key={id}
       className="page-in"
-      initial={reduced ? false : { opacity: 0, x: 28 }}
-      animate={{ opacity: 1, x: 0 }}
-      transition={{ duration: 0.3, ease: DECEL }}
+      initial={reduced ? false : { opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.15 }}
     >
       {children}
     </motion.div>

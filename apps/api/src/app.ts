@@ -4,11 +4,15 @@ import type { GuideImage } from '../../../packages/shared/src/guide.ts';
 import type { VerifyToken } from './lib/auth.ts';
 import type { ChatwootClient } from './lib/chatwoot.ts';
 import type { DifyClient } from './lib/dify.ts';
+import type { ElevenLabsClient } from './lib/elevenlabs.ts';
 import type { Env } from './lib/env.ts';
 import type { GeminiClient } from './lib/gemini.ts';
 import type { Store } from './lib/store.ts';
 import { registerAdminRoutes } from './routes/admin.ts';
+import { registerAskAiRoutes } from './routes/askAi.ts';
 import { registerChatRoutes } from './routes/chat.ts';
+import { registerFaqRoutes } from './routes/faq.ts';
+import { registerPaidVoiceRoutes } from './routes/paidVoice.ts';
 
 export interface Deps {
   store: Store;
@@ -16,6 +20,8 @@ export interface Deps {
   dify: DifyClient;
   gemini: GeminiClient;
   chatwoot: ChatwootClient;
+  /** Missing until the paid voice is set up. */
+  elevenlabs?: ElevenLabsClient;
   env: Env;
   guideImages: Record<string, GuideImage>;
   /** Chinese image text and section titles, for replies in 中文. */
@@ -45,6 +51,9 @@ export function buildApp(deps: Deps) {
 
   app.get('/health', async () => ({ ok: true }));
   registerChatRoutes(app, deps);
+  registerPaidVoiceRoutes(app, deps);
   registerAdminRoutes(app, deps);
+  registerFaqRoutes(app, deps);
+  registerAskAiRoutes(app, deps);
   return app;
 }

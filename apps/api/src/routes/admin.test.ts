@@ -1,9 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildApp, type Deps } from '../app.ts';
-import { computeStats } from '../lib/stats.ts';
+import { computeStats, previousRange } from '../lib/stats.ts';
 import type { MessageRow, SessionRow } from '../lib/store.ts';
 import { createFakeDeps } from '../test/fakes.ts';
-import { FAQ_SYNC_ERROR } from './admin.ts';
 
 const as = (user: string) => ({ authorization: `Bearer user:${user}` });
 
@@ -28,6 +27,9 @@ const ROUTES: [string, string][] = [
   ['POST', '/admin/faq'],
   ['PATCH', '/admin/faq/f1'],
   ['DELETE', '/admin/faq/f1'],
+  ['POST', '/admin/faq/find'],
+  ['POST', '/admin/faq/publish-all'],
+  ['POST', '/admin/ask-ai'],
   ['GET', '/admin/gaps'],
   ['POST', '/admin/gaps/g1/resolve'],
   ['GET', '/admin/stats'],
@@ -38,6 +40,7 @@ const ROUTES: [string, string][] = [
   ['DELETE', '/admin/team/u9'],
   ['GET', '/admin/settings'],
   ['PUT', '/admin/settings'],
+  ['PUT', '/admin/settings/voice'],
 ];
 
 describe('admin access', () => {
@@ -54,37 +57,6 @@ describe('admin access', () => {
     const settings = await app.inject({ method: 'PUT', url: '/admin/settings', headers: as('agent1'), payload: {} });
     expect(settings.statusCode).toBe(403);
     expect((await app.inject({ url: '/admin/settings', headers: as('agent1') })).statusCode).toBe(200);
-  });
-});
-
-describe('admin FAQ', () => {
-  const lastDoc = (dify: Deps['dify']) => (dify.updateDocumentByText as ReturnType<typeof vi.fn>).mock.calls.at(-1)!;
-
-  it('rebuilds the whole admin-faq Dify document after add, edit and delete', async () => {
-    const { app, dify } = setup();
-    const res = await app.inject({
-      method: 'POST', url: '/admin/faq', headers: as('agent1'),
-      payload: { question: 'Is there a trading system?', answer: 'Not yet — trading is planned.' },
-    });
-    expect(res.statusCode).toBe(200);
-    const [datasetId, documentId, name, text] = lastDoc(dify);
-    expect([datasetId, documentId, name]).toEqual(['ds-public', 'doc-faq', 'admin-faq']);
-    expect(text).toMatch(/\n\n=====\n\n\[section:faq-[a-z0-9-]+\] \[chapter:faq-admin\] \[images:\]\n### Team answers › Is there a trading system\?\n\nNot yet — trading is planned\.$/);
-
-    const id = res.json().entry.id;
-    await app.inject({ method: 'PATCH', url: `/admin/faq/${id}`, headers: as('agent1'), payload: { question: 'Can I trade pets?', answer: 'Not yet.' } });
-    expect(lastDoc(dify)[3]).toContain('### Team answers › Can I trade pets?');
-    expect((await app.inject({ method: 'DELETE', url: `/admin/faq/${id}`, headers: as('agent1') })).statusCode).toBe(204);
-    expect(lastDoc(dify)[3]).not.toContain('Team answers › Can I trade');
-  });
-
-  it('keeps the answer and says so when Dify rejects the rebuild', async () => {
-    const { app, dify, store } = setup();
-    (dify.updateDocumentByText as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('Dify down'));
-    const res = await app.inject({ method: 'POST', url: '/admin/faq', headers: as('agent1'), payload: { question: 'Hello there?', answer: 'Hi!' } });
-    expect(res.statusCode).toBe(502);
-    expect(res.json().error).toBe(FAQ_SYNC_ERROR);
-    expect((await store.listFaq()).map((f) => f.question)).toEqual(['Hello there?']);
   });
 });
 
@@ -151,8 +123,8 @@ describe('computeStats', () => {
       msg('c', 'agent', '2026-11-25T12:10:00Z'),
       msg('d', 'agent', '2026-11-25T13:06:00Z'),
     ];
-    expect(computeStats(sessions, messages)).toEqual({
-      chatsPerDay: [{ date: '2026-11-24', count: 1, handed: 0 }, { date: '2026-11-25', count: 3, handed: 3 }],
+    expect(computeStats(sessions, messages, { from: '2026-11-23T00:00:00.000Z', to: '2026-11-26T00:00:00.000Z', offset: 0 })).toEqual({
+      chatsPerDay: [{ date: '2026-11-23', count: 0, handed: 0 }, { date: '2026-11-24', count: 1, handed: 0 }, { date: '2026-11-25', count: 3, handed: 3 }],
       outcomes: { bot: 1, waiting: 0, team: 1, resolved: 2 },
       botOnly: 1,
       handedOff: 3,
@@ -160,17 +132,42 @@ describe('computeStats', () => {
       medianResolutionMinutes: 45,
       feedback: { up: 1, down: 1 },
       topSections: [{ title: 'Unlock the six ranch tiers', url: 'https://s/guide/player-guide#rebirth', count: 2 }],
+      topQuestions: [],
+    });
+  });
+
+  it("counts days in the viewer's time zone", () => {
+    // 5 pm in London on the 24th is already 1 am on the 25th in Manila (UTC+8).
+    const late = [session('a', '2026-11-24T17:00:00Z', null, null)];
+    const { chatsPerDay } = computeStats(late, [], { from: '2026-11-23T16:00:00.000Z', to: '2026-11-25T16:00:00.000Z', offset: -480 });
+    expect(chatsPerDay).toEqual([{ date: '2026-11-24', count: 0, handed: 0 }, { date: '2026-11-25', count: 1, handed: 0 }]);
+  });
+
+  it('compares with the equally long period just before', () => {
+    expect(previousRange({ from: '2026-11-18T00:00:00.000Z', to: '2026-11-25T00:00:00.000Z', offset: 0 })).toEqual({
+      from: '2026-11-11T00:00:00.000Z', to: '2026-11-18T00:00:00.000Z', offset: 0,
     });
   });
 });
 
 describe('dashboard filters and export', () => {
+  const NOVEMBER = 'from=2026-11-25T00:00:00.000Z&to=2026-11-26T00:00:00.000Z'; // the day the test chats are made
+
+  it('also gives the numbers of the period before', async () => {
+    const { app, store } = setup();
+    await store.createSession('p1', {});
+    const old = await store.createSession('p2', {});
+    Object.assign(old, { created_at: '2026-11-24T12:00:00.000Z', handoff_at: '2026-11-24T12:00:00.000Z' });
+    const stats = (await app.inject({ url: `/admin/stats?${NOVEMBER}`, headers: as('agent1') })).json();
+    expect(stats).toMatchObject({ botOnly: 1, handedOff: 0, previous: { botOnly: 0, handedOff: 1 } });
+  });
+
   it('filters stats by outcome and starting page, and rejects unknown filters', async () => {
     const { app, store } = setup();
     const a = await store.createSession('p1', { page_url: '/' });
     const b = await store.createSession('p2', { page_url: '/guide/biomes' });
     Object.assign(b, { status: 'resolved', handoff_at: b.created_at, resolved_at: b.created_at });
-    const get = async (q: string) => (await app.inject({ url: `/admin/stats?${q}`, headers: as('agent1') })).json();
+    const get = async (q: string) => (await app.inject({ url: `/admin/stats?${NOVEMBER}&${q}`, headers: as('agent1') })).json();
     expect((await get('outcome=resolved')).outcomes).toMatchObject({ bot: 0, resolved: 1 });
     expect((await get('page=home')).outcomes).toMatchObject({ bot: 1, resolved: 0 });
     expect((await get('page=guide&outcome=bot')).botOnly).toBe(0);
@@ -186,11 +183,37 @@ describe('dashboard filters and export', () => {
       { session_id: s.id, role: 'user', content: 'help' },
       { session_id: s.id, role: 'agent', content: 'on it', agent_name: 'Maya' },
     ]);
-    const res = await app.inject({ url: '/admin/export/conversations?outcome=handed', headers: as('agent1') });
+    const res = await app.inject({ url: `/admin/export/conversations?${NOVEMBER}&outcome=handed`, headers: as('agent1') });
     expect(res.json().rows).toEqual([
       expect.objectContaining({ ticket: '#10004', roblox_username: 'sleepy', email: 'a@example.com', author: 'Player', message: 'help' }),
       expect.objectContaining({ author: 'Maya', message: 'on it' }),
     ]);
-    expect((await app.inject({ url: '/admin/export/conversations?outcome=bot', headers: as('agent1') })).json().rows).toEqual([]);
+    expect((await app.inject({ url: `/admin/export/conversations?${NOVEMBER}&outcome=bot`, headers: as('agent1') })).json().rows).toEqual([]);
+  });
+});
+
+describe('Free / Paid voice switch', () => {
+  const choose = (app: ReturnType<typeof buildApp>, voiceMode: string, user = 'admin1') =>
+    app.inject({ method: 'PUT', url: '/admin/settings/voice', headers: as(user), payload: { voiceMode } });
+
+  it('refuses Paid until it is set up, and refuses non-admins', async () => {
+    const { app, deps } = setup();
+    expect((await choose(app, 'paid')).statusCode).toBe(409);
+    expect((await choose(app, 'gold')).statusCode).toBe(400);
+    expect((await choose(app, 'free', 'agent1')).statusCode).toBe(403);
+    expect((await deps.store.getSettings()).voiceMode).toBeUndefined();
+  });
+
+  it('changes only the voice, and "Save settings" does not undo it', async () => {
+    const { app, deps } = setup();
+    deps.elevenlabs = {} as Deps['elevenlabs'];
+    const before = { ...(await deps.store.getSettings()) };
+    expect((await choose(app, 'paid')).statusCode).toBe(200);
+    expect(await deps.store.getSettings()).toEqual({ ...before, voiceMode: 'paid' });
+
+    // An old page still showing Free must not switch the voice back.
+    const saved = await app.inject({ method: 'PUT', url: '/admin/settings', headers: as('admin1'), payload: { ...before, voiceMode: 'free', greeting: 'Hi there!' } });
+    expect(saved.statusCode).toBe(200);
+    expect(await deps.store.getSettings()).toMatchObject({ greeting: 'Hi there!', voiceMode: 'paid' });
   });
 });

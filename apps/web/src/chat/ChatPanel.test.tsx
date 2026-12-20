@@ -22,6 +22,7 @@ function fakeChat(over: Partial<Chat['state']> = {}, settings: Chat['settings'] 
     settings,
     send: vi.fn(async () => {}),
     handoff: vi.fn(async () => true),
+    receive: vi.fn(),
     startNew: vi.fn(async () => {}),
     feedback: vi.fn(async () => {}),
     resolve: vi.fn(async () => {}),

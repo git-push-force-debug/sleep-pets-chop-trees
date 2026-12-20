@@ -12,7 +12,10 @@ const session = {
   created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
 };
 const responses: Record<string, unknown> = {
-  '/admin/faq': { entries: [{ id: 'f1', question: '怎么转生？', answer: '打开转生面板。', dify_segment_id: null }] },
+  '/admin/faq': { entries: [
+    { id: 'f1', question: '怎么转生？', answer: '打开转生面板。', question_zh: null, answer_zh: null, status: 'published', asked_count: 3, source_url: '/guide/player-guide#rebirth' },
+    { id: 'f2', question: '有宠物商店吗？', answer: '', question_zh: null, answer_zh: null, status: 'draft', asked_count: 2, source_url: null },
+  ] },
   '/admin/gaps': { gaps: [{ id: 'g1', question: '有宠物商店吗？', top_score: 0.2, created_at: new Date().toISOString() }] },
   '/admin/team': { team: [{ user_id: 'b', role: 'admin', display_name: 'Lance', email: 'lance@example.com' }] },
   '/admin/settings': { settings: { botEnabled: true, greeting: 'Hi!', starterQuestions: ['How do I rebirth?'], offlineMessage: 'Soon.', evidenceThreshold: 0.5, supportHours: '9–5' } },
@@ -24,7 +27,9 @@ vi.mock('./data.ts', () => ({
   adminApi: vi.fn(async (path: string) =>
     path.startsWith('/admin/stats')
       ? { chatsPerDay: [{ date: '2026-11-25', count: 3, handed: 1 }], outcomes: { bot: 2, waiting: 1, team: 0, resolved: 0 }, botOnly: 2, handedOff: 1,
-          medianFirstReplyMinutes: 4, medianResolutionMinutes: null, feedback: { up: 2, down: 1 }, topSections: [{ title: 'Unlock the six ranch tiers', url: 'https://site.test/guide/player-guide#rebirth', count: 2 }] }
+          medianFirstReplyMinutes: 4, medianResolutionMinutes: null, feedback: { up: 2, down: 1 },
+          previous: { botOnly: 1, handedOff: 0, medianFirstReplyMinutes: null, medianResolutionMinutes: null, feedback: { up: 0, down: 0 } },
+          topQuestions: [{ question: '怎么转生？', chats: 2 }], topSections: [{ title: 'Unlock the six ranch tiers', url: 'https://site.test/guide/player-guide#rebirth', count: 2 }] }
       : responses[path] ?? {}),
 }));
 vi.mock('./auth.ts', () => ({
@@ -55,7 +60,7 @@ const english = (el: HTMLElement) => {
 };
 
 describe('admin in 中文', () => {
-  it.each(['/', '/?chat=abcd1234', '/leads', '/knowledge', '/analytics', '/team', '/settings'])('%s has no English text', async (path) => {
+  it.each(['/', '/?chat=abcd1234', '/leads', '/knowledge', '/faq', '/analytics', '/ask-ai', '/team', '/settings'])('%s has no English text', async (path) => {
     const { container } = render(
       <LangProvider>
         <MemoryRouter initialEntries={[path]}>

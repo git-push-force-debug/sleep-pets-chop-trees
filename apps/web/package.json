@@ -8,6 +8,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@elevenlabs/client": "^1.44.0",
     "@supabase/supabase-js": "^2.109.0",
     "motion": "^14.14.0",
     "react": "^19.3.1",

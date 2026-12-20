@@ -12,7 +12,7 @@ const graphemes = (text: string): string[] =>
  * M10 typewriter. Reveals grapheme clusters (never splits emoji), exposes the full text to screen readers
  * from the start, skips to the end on click or key press, then renders the real markdown.
  */
-export function Typewriter({ markdown, animate, onDone }: { markdown: string; animate: boolean; onDone?: () => void }) {
+export function Typewriter({ markdown, animate, onDone, pace = CHARS_PER_SECOND }: { markdown: string; animate: boolean; onDone?: () => void; pace?: number }) {
   const plain = useMemo(() => markdownToPlain(markdown), [markdown]);
   const clusters = useMemo(() => graphemes(plain), [plain]);
   const [shown, setShown] = useState(animate ? 0 : clusters.length);
@@ -23,9 +23,9 @@ export function Typewriter({ markdown, animate, onDone }: { markdown: string; an
       onDone?.();
       return;
     }
-    const started = performance.now() - (shown / CHARS_PER_SECOND) * 1000;
+    const started = performance.now() - (shown / pace) * 1000;
     let frame = requestAnimationFrame(function tick(now) {
-      const next = Math.min(clusters.length, Math.floor(((now - started) / 1000) * CHARS_PER_SECOND));
+      const next = Math.min(clusters.length, Math.floor(((now - started) / 1000) * pace));
       setShown(next);
       if (next < clusters.length) frame = requestAnimationFrame(tick);
     });

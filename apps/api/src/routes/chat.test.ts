@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.ts';
 import { DifyRateLimitError } from '../lib/dify.ts';
 import { GeminiUnavailableError } from '../lib/gemini.ts';
-import { createFakeDeps } from '../test/fakes.ts';
+import type { Deps } from '../app.ts';
+import { createFakeDeps, goodAnswer } from '../test/fakes.ts';
 import { ZH_DEFAULTS } from '../../../../packages/shared/src/api.ts';
 import { OUTAGE_COPY } from './chat.ts';
 
@@ -65,6 +66,26 @@ describe('chat routes', () => {
     expect(bot.reply.blocks[0]).toMatchObject({ type: 'table' });
     expect(bot.reply.sources).toEqual([{ title: 'Unlock the six ranch tiers', url: 'https://site.test/guide/player-guide#rebirth' }]);
     expect(messages).toHaveLength(2);
+  });
+
+  it('asks a Smart Question, then must answer, searching with both messages', async () => {
+    const ask = { type: 'choices', question: 'Which biome are you going to?', options: ['Savanna', 'Desert'] };
+    const raw = { ...goodAnswer, blocks: [ask, { type: 'text', markdown: 'Savanna opens at Rebirth 1.' }] }; // Gemini asks every time
+    const generate = vi.fn(async (_s: string, _c: unknown, parse: (raw: unknown) => unknown) => parse(structuredClone(raw)));
+    const { app, sessionId, deps } = await setup({ gemini: { generate } as unknown as Deps['gemini'] });
+
+    const first = (await send(app, sessionId, 'Do I need a flying animal for another biome?')).json().messages[1];
+    expect(first.reply).toEqual({ blocks: [ask], suggestions: [], sources: [], images: [] });
+    expect(first.content).toBe('Which biome are you going to? (Savanna / Desert)');
+
+    const second = (await send(app, sessionId, 'Savanna')).json().messages[1];
+    expect(second.reply.blocks).toEqual([{ type: 'text', markdown: 'Savanna opens at Rebirth 1.' }]);
+    expect((deps.dify.retrieve as ReturnType<typeof vi.fn>).mock.calls.at(-1)![1]).toBe('Do I need a flying animal for another biome? Savanna');
+
+    // Now Pip may ask again, and a new question is searched on its own.
+    expect((await send(app, sessionId, 'Which gun is best for me?')).json().messages[1].reply.blocks).toEqual([ask]);
+    await send(app, sessionId, 'Actually, how do I rebirth my ranch?');
+    expect((deps.dify.retrieve as ReturnType<typeof vi.fn>).mock.calls.at(-1)![1]).toBe('Actually, how do I rebirth my ranch?');
   });
 
   it('limits a player to 8 messages a minute', async () => {

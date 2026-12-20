@@ -9,6 +9,7 @@ import { requireUser } from '../lib/auth.ts';
 import { ChatwootClosedError } from '../lib/chatwoot.ts';
 import { contactToken, startHandoff } from '../lib/handoff.ts';
 import { replyLang } from '../lib/prompt.ts';
+import { smartOptions } from '../lib/questions.ts';
 import { syncSession } from '../lib/sync.ts';
 import { DifyRateLimitError } from '../lib/dify.ts';
 import { GeminiUnavailableError } from '../lib/gemini.ts';
@@ -70,7 +71,7 @@ const handoffOnly = (text: string, reason: string): BotReply => ({
   images: [],
 });
 
-async function limited(deps: Deps, reply: FastifyReply, key: string, limit: number, windowSeconds: number) {
+export async function limited(deps: Deps, reply: FastifyReply, key: string, limit: number, windowSeconds: number) {
   if (!(await deps.store.hitRateLimit(key, limit, windowSeconds))) return false;
   reply.code(429).send({ error: 'Too many requests', retryAfterSeconds: windowSeconds });
   return true;
@@ -85,8 +86,8 @@ export function registerChatRoutes(app: FastifyInstance, deps: Deps) {
   };
 
   app.get('/chat/settings', async () => {
-    const { greeting, starterQuestions, offlineMessage, botEnabled, greetingZh, starterQuestionsZh, offlineMessageZh } = await deps.store.getSettings();
-    return { greeting, starterQuestions, offlineMessage, botEnabled, greetingZh, starterQuestionsZh, offlineMessageZh };
+    const { greeting, starterQuestions, offlineMessage, botEnabled, greetingZh, starterQuestionsZh, offlineMessageZh, voiceMode } = await deps.store.getSettings();
+    return { greeting, starterQuestions, offlineMessage, botEnabled, greetingZh, starterQuestionsZh, offlineMessageZh, voiceMode };
   });
 
   app.post('/chat/sessions', auth, async (req, reply) => {
@@ -165,7 +166,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: Deps) {
     ]);
     const history = past
       .filter((m) => m.role === 'user' || m.role === 'bot')
-      .map((m) => ({ role: m.role as 'user' | 'bot', text: m.content }));
+      .map((m) => ({ role: m.role as 'user' | 'bot', text: m.content, options: smartOptions(m.reply) }));
     const lang = replyLang(question, body.data.lang);
     const copy = COPY[lang];
 
@@ -184,7 +185,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: Deps) {
         });
         bot = { reply: result.reply, content: replyToText(result.reply) };
         if (result.offerHuman && !result.answerFound) {
-          await deps.store.addGap({ session_id: session.id, question, top_score: result.topScore });
+          await deps.store.addGap({ session_id: session.id, question: result.searched, top_score: result.topScore });
         }
       } catch (error) {
         if (error instanceof DifyRateLimitError) bot = fallback(copy.busy);

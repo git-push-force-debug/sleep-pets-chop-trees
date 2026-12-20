@@ -27,6 +27,8 @@ export interface Chat {
   settings: PublicSettings | null;
   send(text: string, voice?: VoiceTurn): Promise<void>;
   handoff(form: HandoffForm): Promise<boolean>;
+  /** Show messages our server saved outside of send(), such as a finished voice call. */
+  receive(messages: ChatMessage[]): void;
   startNew(): Promise<void>;
   feedback(messageId: string, value: 1 | -1): Promise<void>;
   /** The player's answer to the team's "Did this solve your problem?". */
@@ -69,9 +71,18 @@ export function useChat(enabled: boolean): Chat {
   useEffect(() => {
     if (!enabled || started.current) return;
     started.current = true;
-    fetch(`${import.meta.env.VITE_API_URL}/chat/settings`).then((r) => r.json()).then(setSettings).catch(() => {});
     void load();
   }, [enabled, load]);
+
+  // Read the settings when the chat opens, and again when the player comes back to this window.
+  // That way a Free / Paid change in the admin page reaches a chat that is already open.
+  useEffect(() => {
+    if (!enabled) return;
+    const read = () => fetch(`${import.meta.env.VITE_API_URL}/chat/settings`).then((r) => r.json()).then(setSettings).catch(() => {});
+    void read();
+    window.addEventListener('focus', read);
+    return () => window.removeEventListener('focus', read);
+  }, [enabled]);
 
   // Realtime: new messages (agent replies, our own inserts) and status changes for this session only (RLS-scoped).
   useEffect(() => {
@@ -151,6 +162,7 @@ export function useChat(enabled: boolean): Chat {
     }
   }, [sessionId]);
 
+  const receive = useCallback((messages: ChatMessage[]) => messages.forEach((message) => dispatch({ type: 'received', message })), []);
   const startNew = useCallback(() => load(true), [load]);
 
   const resolve = useCallback(async (solved: boolean) => {
@@ -176,5 +188,5 @@ export function useChat(enabled: boolean): Chat {
 
   const markPlayed = useCallback((id: string) => dispatch({ type: 'played', id }), []);
 
-  return { state, settings, send, handoff, startNew, feedback, resolve, markPlayed };
+  return { state, settings, send, receive, handoff, startNew, feedback, resolve, markPlayed };
 }

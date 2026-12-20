@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { ticketLabel } from '../../../../packages/shared/src/api.ts';
 import { downloadCsv } from '../csv.ts';
 import { chatCode, useSessions } from '../data.ts';
+import { Button } from '../Button.tsx';
 import { useToast } from '../motion.tsx';
 import { useLang } from '../i18n.tsx';
 
@@ -45,7 +46,7 @@ export function Leads() {
     <div className="page stack leads-page">
       <div className="row-between">
         <h1>{t.leadsTitle(leads.length)}</h1>
-        <button type="button" className="spct-pill spct-pill-secondary" disabled={!leads.length} onClick={exportCsv}>{t.exportLeads}</button>
+        <Button disabled={!leads.length} onClick={exportCsv}>{t.exportLeads}</Button>
       </div>
       <p className="hint">{t.leadsHint}</p>
       <div className="filters" role="group" aria-label={t.filters}>

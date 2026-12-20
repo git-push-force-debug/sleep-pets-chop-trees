@@ -1,13 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import type { FastifyBaseLogger, FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { BotReply } from '../../../../packages/shared/src/blocks.ts';
 import { ticketLabel } from '../../../../packages/shared/src/api.ts';
 import type { Deps } from '../app.ts';
 import { answerQuestion, replyToText } from '../lib/answer.ts';
 import { requireAgent } from '../lib/auth.ts';
-import { FAQ_DOC_NAME, faqDocument } from '../lib/faq.ts';
-import { computeStats, filterSessions, OUTCOMES, PAGES } from '../lib/stats.ts';
+import { computeStats, filterSessions, OUTCOMES, PAGES, previousRange, type StatsFilter, type StatsRange } from '../lib/stats.ts';
 import { syncSession } from '../lib/sync.ts';
 
 const BATCH_SYNC_LIMIT = 25;
@@ -16,7 +15,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const ReplyBody = z.object({ text: z.string().trim().min(1).max(2000) });
 export const RESOLVE_QUESTION = 'Did this solve your problem?';
 const resolveQuestion = (): BotReply => ({ blocks: [{ type: 'text', markdown: RESOLVE_QUESTION }], suggestions: [], sources: [], images: [], ask: 'resolve' });
-const FaqBody = z.object({ question: z.string().trim().min(3).max(300), answer: z.string().trim().min(3).max(3000) });
 const TeamBody = z.object({
   email: z.string().trim().email().max(200),
   displayName: z.string().trim().min(1).max(60),
@@ -34,32 +32,18 @@ const SettingsBody = z.object({
   evidenceThreshold: z.number().min(0).max(1),
   supportHours: z.string().trim().max(120),
 });
+const VoiceBody = z.object({ voiceMode: z.enum(['free', 'paid']) });
 const StatsQuery = z.object({
   from: z.string().datetime().optional(),
   to: z.string().datetime().optional(),
   outcome: z.enum(OUTCOMES).optional(),
   page: z.enum(PAGES).optional(),
+  offset: z.coerce.number().int().min(-840).max(840).default(0), // the viewer's time zone, in minutes
 });
-
-
-export const FAQ_SYNC_ERROR = "Saved, but Pip's knowledge didn't update. Save it again in a minute.";
 
 export function registerAdminRoutes(app: FastifyInstance, deps: Deps) {
   const agent = { preHandler: requireAgent(deps) };
   const admin = { preHandler: requireAgent(deps, 'admin') };
-  const { DIFY_PUBLIC_DATASET_ID: dataset, DIFY_ADMIN_FAQ_DOCUMENT_ID: faqDoc } = deps.env;
-  // The database is the source of truth; Pip's copy in Dify is rebuilt from it after every change, so a failed
-  // rebuild is fixed by the next save.
-  const syncFaq = async (reply: FastifyReply, log: FastifyBaseLogger) => {
-    try {
-      await deps.dify.updateDocumentByText(dataset, faqDoc, FAQ_DOC_NAME, faqDocument(await deps.store.listFaq()));
-      return true;
-    } catch (error) {
-      log.error(error);
-      reply.code(502).send({ error: FAQ_SYNC_ERROR });
-      return false;
-    }
-  };
 
   app.post('/admin/sync', agent, async (req) => {
     const sessions = await deps.store.listSessions(['waiting_human', 'human'], BATCH_SYNC_LIMIT);
@@ -127,32 +111,6 @@ export function registerAdminRoutes(app: FastifyInstance, deps: Deps) {
     return { text: replyToText({ ...suggestion, blocks: suggestion.blocks.filter((b) => b.type !== 'handoff') }) };
   });
 
-  app.get('/admin/faq', agent, async () => ({ entries: await deps.store.listFaq() }));
-
-  app.post('/admin/faq', agent, async (req, reply) => {
-    const body = FaqBody.safeParse(req.body);
-    if (!body.success) return reply.code(400).send({ error: 'Question and answer are required.' });
-    const row = await deps.store.createFaq({ ...body.data, created_by: req.userId });
-    if (!(await syncFaq(reply, req.log))) return;
-    return { entry: row };
-  });
-
-  app.patch<{ Params: { id: string } }>('/admin/faq/:id', agent, async (req, reply) => {
-    const body = FaqBody.safeParse(req.body);
-    if (!body.success) return reply.code(400).send({ error: 'Question and answer are required.' });
-    const row = await deps.store.updateFaq(req.params.id, body.data);
-    if (!row) return reply.code(404).send({ error: 'FAQ entry not found' });
-    if (!(await syncFaq(reply, req.log))) return;
-    return { entry: row };
-  });
-
-  app.delete<{ Params: { id: string } }>('/admin/faq/:id', agent, async (req, reply) => {
-    const row = await deps.store.deleteFaq(req.params.id);
-    if (!row) return reply.code(404).send({ error: 'FAQ entry not found' });
-    if (!(await syncFaq(reply, req.log))) return;
-    return reply.code(204).send();
-  });
-
   app.get('/admin/gaps', agent, async () => ({ gaps: await deps.store.listGaps() }));
 
   app.post<{ Params: { id: string } }>('/admin/gaps/:id/resolve', agent, async (req) => {
@@ -161,29 +119,41 @@ export function registerAdminRoutes(app: FastifyInstance, deps: Deps) {
   });
 
   // Shared by the dashboard and its CSV export: date range, outcome and starting page.
-  const filtered = async (raw: unknown) => {
+  const readFilters = (raw: unknown): { range: StatsRange; filter: StatsFilter } | null => {
     const query = StatsQuery.safeParse(raw);
     if (!query.success) return null;
-    const to = query.data.to ?? new Date().toISOString();
-    const from = query.data.from ?? new Date(new Date(to).getTime() - 30 * DAY_MS).toISOString();
+    const { offset, ...filter } = query.data;
+    const to = filter.to ?? new Date().toISOString();
+    const from = filter.from ?? new Date(new Date(to).getTime() - 30 * DAY_MS).toISOString();
+    return from < to ? { range: { from, to, offset }, filter } : null;
+  };
+  const load = async ({ from, to }: StatsRange, filter: StatsFilter) => {
     const { sessions, messages } = await deps.store.statsData(from, to);
-    const kept = filterSessions(sessions, query.data);
+    const kept = filterSessions(sessions, filter);
     const ids = new Set(kept.map((s) => s.id));
-    return { from, to, sessions: kept, messages: messages.filter((m) => ids.has(m.session_id)) };
+    return { sessions: kept, messages: messages.filter((m) => ids.has(m.session_id)) };
   };
 
   app.get('/admin/stats', agent, async (req, reply) => {
-    const data = await filtered(req.query);
-    if (!data) return reply.code(400).send({ error: 'Invalid filters' });
-    return { from: data.from, to: data.to, ...computeStats(data.sessions, data.messages) };
+    const filters = readFilters(req.query);
+    if (!filters) return reply.code(400).send({ error: 'Invalid filters' });
+    const { range, filter } = filters;
+    const before = previousRange(range);
+    const [now, earlier] = await Promise.all([load(range, filter), load(before, filter)]);
+    const { botOnly, handedOff, medianFirstReplyMinutes, medianResolutionMinutes, feedback } = computeStats(earlier.sessions, earlier.messages, before);
+    return {
+      ...range,
+      ...computeStats(now.sessions, now.messages, range),
+      previous: { botOnly, handedOff, medianFirstReplyMinutes, medianResolutionMinutes, feedback },
+    };
   });
 
   // One row per message in the filtered chats, for the dashboard's "Export conversations (CSV)".
   app.get('/admin/export/conversations', agent, async (req, reply) => {
-    const data = await filtered(req.query);
-    if (!data) return reply.code(400).send({ error: 'Invalid filters' });
-    const messages = await deps.store.messagesForSessions(data.sessions.map((s) => s.id));
-    const byId = new Map(data.sessions.map((s) => [s.id, s]));
+    const filters = readFilters(req.query);
+    if (!filters) return reply.code(400).send({ error: 'Invalid filters' });
+    const { sessions, messages } = await load(filters.range, filters.filter);
+    const byId = new Map(sessions.map((s) => [s.id, s]));
     const rows = messages.map((m) => {
       const s = byId.get(m.session_id)!;
       return {
@@ -242,7 +212,22 @@ export function registerAdminRoutes(app: FastifyInstance, deps: Deps) {
   app.put('/admin/settings', admin, async (req, reply) => {
     const body = SettingsBody.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: 'Invalid settings', fields: body.error.issues.map((i) => i.path.join('.')) });
-    await deps.store.saveSettings(body.data);
-    return { settings: body.data };
+    // The voice has its own switch below, so keep whatever it is set to now.
+    const { voiceMode } = await deps.store.getSettings();
+    const settings = { ...body.data, voiceMode };
+    await deps.store.saveSettings(settings);
+    return { settings };
+  });
+
+  // The Free / Paid voice switch. It changes the voice and nothing else.
+  app.put('/admin/settings/voice', admin, async (req, reply) => {
+    const body = VoiceBody.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: 'Invalid settings' });
+    const { voiceMode } = body.data;
+    if (voiceMode === 'paid' && !deps.elevenlabs) {
+      return reply.code(409).send({ error: 'Paid voice is not set up yet.' });
+    }
+    await deps.store.saveSettings({ ...(await deps.store.getSettings()), voiceMode });
+    return { voiceMode };
   });
 }

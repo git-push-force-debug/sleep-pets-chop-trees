@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ZH_DEFAULTS } from '../../../../packages/shared/src/api.ts';
-import { RaisedPill } from '../../../../packages/shared/src/ui/RaisedPill.tsx';
+import { ZH_DEFAULTS, type VoiceMode } from '../../../../packages/shared/src/api.ts';
+import { Button } from '../Button.tsx';
 import { adminApi } from '../data.ts';
 import { useLang } from '../i18n.tsx';
+import { VoiceSwitch } from './VoiceSwitch.tsx';
 
-interface S { botEnabled: boolean; greeting: string; starterQuestions: string[]; offlineMessage: string; greetingZh?: string; starterQuestionsZh?: string[]; offlineMessageZh?: string; evidenceThreshold: number; supportHours: string }
+interface S { botEnabled: boolean; greeting: string; starterQuestions: string[]; offlineMessage: string; greetingZh?: string; starterQuestionsZh?: string[]; offlineMessageZh?: string; evidenceThreshold: number; supportHours: string; voiceMode?: VoiceMode }
 
 export function Settings() {
   const [s, setS] = useState<S | null>(null);
@@ -29,6 +30,7 @@ export function Settings() {
     <form className="page stack card settings-form" onSubmit={save}>
       <h1>{t.settings}</h1>
       <label className="check"><input type="checkbox" checked={s.botEnabled} onChange={(e) => setS({ ...s, botEnabled: e.target.checked })} /> {t.botOn}</label>
+      <VoiceSwitch value={s.voiceMode ?? 'free'} onChange={(voiceMode) => setS({ ...s, voiceMode })} />
       <label>{t.greeting}<input value={s.greeting} onChange={(e) => setS({ ...s, greeting: e.target.value })} maxLength={300} required /></label>
       {starters.map((q, i) => (
         <label key={i}>{t.starter(i + 1)}
@@ -51,7 +53,7 @@ export function Settings() {
         <input type="range" min={0} max={1} step={0.05} value={s.evidenceThreshold} onChange={(e) => setS({ ...s, evidenceThreshold: Number(e.target.value) })} />
       </label>
       {msg && <p className={msg.ok ? 'ok' : 'alert'} role={msg.ok ? 'status' : 'alert'}>{msg.text}</p>}
-      <RaisedPill type="submit">{t.saveSettings}</RaisedPill>
+      <Button type="submit" variant="primary">{t.saveSettings}</Button>
     </form>
   );
 }

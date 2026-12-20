@@ -14,6 +14,7 @@
     "build": "npm run build --workspaces --if-present",
     "ingest": "tsx scripts/ingest-guide.ts",
     "dify:sync": "tsx --env-file=.env.local scripts/dify-sync.ts",
+    "voice:setup": "tsx --env-file=.env.local scripts/setup-paid-voice.ts",
     "check:connections": "node --env-file=.env.local scripts/check-connections.mjs"
   },
   "devDependencies": {

@@ -42,6 +42,8 @@ export const BlockSchema = z.union([
     facts: z.array(z.object({ label, value: label })).max(8),
   }),
   z.object({ type: z.literal('handoff'), reason: short }),
+  // Smart Question: Pip asks back and the player taps an answer.
+  z.object({ type: z.literal('choices'), question: short, options: z.array(label).min(2).max(6) }),
 ]);
 
 // Voice replies put the short answer first so the guide cards can follow.
@@ -92,9 +94,13 @@ const stripLimits = (node: unknown): unknown =>
         )
       : node;
 
+// Gemini fills this in first, so it decides whether to ask a Smart Question before it starts answering. Not saved.
+const MissingDetail = z.enum(['none', 'biome', 'animal', 'gun', 'rarity', 'rebirth_stage', 'other']);
+
 // Gemini rejects schemas with many length limits ("too many states"); the server clamps and re-validates instead.
+export const toGeminiSchema = (schema: z.ZodType) => stripLimits(z.toJSONSchema(schema)) as Record<string, unknown>;
+
 export function geminiResponseSchema(voice = false) {
-  const text = GeminiAnswerSchema.omit({ spoken: true });
-  const schema = voice ? VoiceStart.extend(text.shape) : text;
-  return stripLimits(z.toJSONSchema(schema)) as Record<string, unknown>;
+  const { spoken: _, ...text } = GeminiAnswerSchema.shape;
+  return toGeminiSchema(z.object({ missing_detail: MissingDetail, ...(voice && VoiceStart.shape), ...text }));
 }

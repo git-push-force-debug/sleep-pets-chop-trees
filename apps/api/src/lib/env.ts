@@ -19,6 +19,9 @@ const EnvSchema = z.object({
   CHATWOOT_ACCOUNT_ID: required,
   SITE_URL: url,
   ADMIN_URL: url,
+  // Only the paid voice needs these two. Pip works without them.
+  ELEVENLABS_API_KEY: z.string().optional(),
+  ELEVENLABS_AGENT_ID: z.string().optional(),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

@@ -38,6 +38,7 @@ const ROUTES: [string, string][] = [
   ['DELETE', '/admin/team/u9'],
   ['GET', '/admin/settings'],
   ['PUT', '/admin/settings'],
+  ['PUT', '/admin/settings/voice'],
 ];
 
 describe('admin access', () => {
@@ -192,5 +193,31 @@ describe('dashboard filters and export', () => {
       expect.objectContaining({ author: 'Maya', message: 'on it' }),
     ]);
     expect((await app.inject({ url: '/admin/export/conversations?outcome=bot', headers: as('agent1') })).json().rows).toEqual([]);
+  });
+});
+
+describe('Free / Paid voice switch', () => {
+  const choose = (app: ReturnType<typeof buildApp>, voiceMode: string, user = 'admin1') =>
+    app.inject({ method: 'PUT', url: '/admin/settings/voice', headers: as(user), payload: { voiceMode } });
+
+  it('refuses Paid until it is set up, and refuses non-admins', async () => {
+    const { app, deps } = setup();
+    expect((await choose(app, 'paid')).statusCode).toBe(409);
+    expect((await choose(app, 'gold')).statusCode).toBe(400);
+    expect((await choose(app, 'free', 'agent1')).statusCode).toBe(403);
+    expect((await deps.store.getSettings()).voiceMode).toBeUndefined();
+  });
+
+  it('changes only the voice, and "Save settings" does not undo it', async () => {
+    const { app, deps } = setup();
+    deps.elevenlabs = {} as Deps['elevenlabs'];
+    const before = { ...(await deps.store.getSettings()) };
+    expect((await choose(app, 'paid')).statusCode).toBe(200);
+    expect(await deps.store.getSettings()).toEqual({ ...before, voiceMode: 'paid' });
+
+    // An old page still showing Free must not switch the voice back.
+    const saved = await app.inject({ method: 'PUT', url: '/admin/settings', headers: as('admin1'), payload: { ...before, voiceMode: 'free', greeting: 'Hi there!' } });
+    expect(saved.statusCode).toBe(200);
+    expect(await deps.store.getSettings()).toMatchObject({ greeting: 'Hi there!', voiceMode: 'paid' });
   });
 });

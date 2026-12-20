@@ -145,7 +145,7 @@ export function replyToText(reply: BotReply): string {
 export const cacheKey = (datasetId: string, question: string) =>
   createHash('sha256').update(`${datasetId}\n${question.trim().toLowerCase().replace(/\s+/g, ' ')}`).digest('hex');
 
-async function retrieveEvidence(deps: Deps, question: string, datasetIds: string[]): Promise<Evidence[]> {
+export async function retrieveEvidence(deps: Deps, question: string, datasetIds: string[]): Promise<Evidence[]> {
   const all: Evidence[] = [];
   for (const datasetId of datasetIds) {
     const key = cacheKey(datasetId, question);

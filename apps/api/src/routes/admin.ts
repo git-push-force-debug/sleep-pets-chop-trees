@@ -34,6 +34,7 @@ const SettingsBody = z.object({
   evidenceThreshold: z.number().min(0).max(1),
   supportHours: z.string().trim().max(120),
 });
+const VoiceBody = z.object({ voiceMode: z.enum(['free', 'paid']) });
 const StatsQuery = z.object({
   from: z.string().datetime().optional(),
   to: z.string().datetime().optional(),
@@ -242,7 +243,22 @@ export function registerAdminRoutes(app: FastifyInstance, deps: Deps) {
   app.put('/admin/settings', admin, async (req, reply) => {
     const body = SettingsBody.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: 'Invalid settings', fields: body.error.issues.map((i) => i.path.join('.')) });
-    await deps.store.saveSettings(body.data);
-    return { settings: body.data };
+    // The voice has its own switch below, so keep whatever it is set to now.
+    const { voiceMode } = await deps.store.getSettings();
+    const settings = { ...body.data, voiceMode };
+    await deps.store.saveSettings(settings);
+    return { settings };
+  });
+
+  // The Free / Paid voice switch. It changes the voice and nothing else.
+  app.put('/admin/settings/voice', admin, async (req, reply) => {
+    const body = VoiceBody.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: 'Invalid settings' });
+    const { voiceMode } = body.data;
+    if (voiceMode === 'paid' && !deps.elevenlabs) {
+      return reply.code(409).send({ error: 'Paid voice is not set up yet.' });
+    }
+    await deps.store.saveSettings({ ...(await deps.store.getSettings()), voiceMode });
+    return { voiceMode };
   });
 }

@@ -70,7 +70,7 @@ const handoffOnly = (text: string, reason: string): BotReply => ({
   images: [],
 });
 
-async function limited(deps: Deps, reply: FastifyReply, key: string, limit: number, windowSeconds: number) {
+export async function limited(deps: Deps, reply: FastifyReply, key: string, limit: number, windowSeconds: number) {
   if (!(await deps.store.hitRateLimit(key, limit, windowSeconds))) return false;
   reply.code(429).send({ error: 'Too many requests', retryAfterSeconds: windowSeconds });
   return true;
@@ -85,8 +85,8 @@ export function registerChatRoutes(app: FastifyInstance, deps: Deps) {
   };
 
   app.get('/chat/settings', async () => {
-    const { greeting, starterQuestions, offlineMessage, botEnabled, greetingZh, starterQuestionsZh, offlineMessageZh } = await deps.store.getSettings();
-    return { greeting, starterQuestions, offlineMessage, botEnabled, greetingZh, starterQuestionsZh, offlineMessageZh };
+    const { greeting, starterQuestions, offlineMessage, botEnabled, greetingZh, starterQuestionsZh, offlineMessageZh, voiceMode } = await deps.store.getSettings();
+    return { greeting, starterQuestions, offlineMessage, botEnabled, greetingZh, starterQuestionsZh, offlineMessageZh, voiceMode };
   });
 
   app.post('/chat/sessions', auth, async (req, reply) => {

@@ -34,7 +34,7 @@ export interface MessageRow {
 }
 
 export type NewMessage = Pick<MessageRow, 'session_id' | 'role' | 'content'> &
-  Partial<Pick<MessageRow, 'reply' | 'chatwoot_message_id' | 'agent_name'>>;
+  Partial<Pick<MessageRow, 'reply' | 'chatwoot_message_id' | 'agent_name' | 'created_at'>>;
 
 export interface Settings extends PublicSettings {
   evidenceThreshold: number;

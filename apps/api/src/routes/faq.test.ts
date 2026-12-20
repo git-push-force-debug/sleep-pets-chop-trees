@@ -6,9 +6,9 @@ import { FAQ_SYNC_ERROR } from './faq.ts';
 const as = (user: string) => ({ authorization: `Bearer user:${user}` });
 
 /** `found` is what the AI answers when the team presses "Find common questions". */
-function setup(found: unknown = { groups: [] }) {
+function setup(found: object = {}) {
   const dify = { updateDocumentByText: vi.fn(async () => {}) };
-  const generate = vi.fn(async (_system: string, _contents: { parts: { text: string }[] }[], parse: (raw: unknown) => unknown) => parse(found));
+  const generate = vi.fn(async (_system: string, _contents: { parts: { text: string }[] }[], parse: (raw: unknown) => unknown) => parse({ unanswered: [], groups: [], ...found }));
   const fake = createFakeDeps({ dify: dify as unknown as Deps['dify'], gemini: { generate } as unknown as Deps['gemini'] });
   fake.agents.push({ user_id: 'agent1', role: 'agent', display_name: 'Maya' });
   const app = buildApp(fake.deps);
@@ -92,12 +92,12 @@ describe('FAQ', () => {
   });
 
   it('fills in a blank draft on the next search, but leaves one the team wrote alone', async () => {
-    const all = setup({ groups: [group([1], { existing_faq: 'F1', section_id: '[section:rebirth]' }), group([2], { existing_faq: 'F2' })] });
+    const all = setup({ unanswered: ['F1', 'F2'].map((faq) => ({ faq, section_id: 'section:rebirth', answer: 'Open Rebirth.', answer_zh: '打开转生。' })) });
     await addChats(all, ['How do I rebirth?', 'How do I get Wood?']);
     await all.store.createFaq({ question: 'How do I rebirth?', answer: '', status: 'draft', created_by: null });
     await all.store.createFaq({ question: 'How do I get Wood?', answer: 'Written by the team.', status: 'draft', created_by: null });
     expect((await all.call('POST', '/admin/faq/find')).json()).toMatchObject({ added: 1 });
-    expect(all.generate.mock.calls[0]![1][0]!.parts[0]!.text).toContain('F1. How do I rebirth? (needs an answer)\nF2. How do I get Wood?');
+    expect(all.generate.mock.calls[0]![1][0]!.parts[0]!.text).toMatch(/EXISTING FAQ\nF2\. How do I get Wood\?\n\nUNANSWERED FAQ\nF1\. How do I rebirth\?$/);
     expect(all.faq).toMatchObject([
       { status: 'draft', answer: 'Open Rebirth.', answer_zh: '打开转生。', source_url: '/guide/player-guide#rebirth' },
       { status: 'draft', answer: 'Written by the team.' },

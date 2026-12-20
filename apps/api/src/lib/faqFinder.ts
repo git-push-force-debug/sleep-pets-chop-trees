@@ -21,6 +21,8 @@ const SECTIONS = new Map((publicGuide as Guide).chapters.filter((c) => c.slug !=
 const GUIDE_TEXT = [...SECTIONS].map(([id, s]) => `[section:${id}] ${s.title}\n${s.markdown}`).join('\n\n----\n\n');
 
 const Found = z.object({
+  // First, so the AI always fills in the blank drafts before it groups the questions.
+  unanswered: z.array(z.object({ faq: z.string(), section_id: z.string(), answer: z.string(), answer_zh: z.string() })),
   groups: z.array(z.object({
     question_numbers: z.array(z.number().int()),
     existing_faq: z.string(),
@@ -34,10 +36,12 @@ const Found = z.object({
 const SCHEMA = toGeminiSchema(Found);
 
 const PROMPT = `You help the support team of the Roblox game "Sleep Pets & Chop Trees" keep the FAQ on their website up to date.
-You get PLAYER QUESTIONS (numbered, with how many chats asked each), EXISTING FAQ entries (F1, F2, …) and GUIDE SECTIONS.
+You get PLAYER QUESTIONS (numbered, with how many chats asked each), EXISTING FAQ entries (F1, F2, …), UNANSWERED FAQ entries and GUIDE SECTIONS.
 
+"unanswered": one item for every UNANSWERED FAQ entry. faq is its code (such as "F2"); write section_id, answer and answer_zh as in rule 4.
+"groups": the PLAYER QUESTIONS, like this:
 1. Put questions that mean the same thing in one group, whatever the wording or language. question_numbers lists all their numbers. Put each number in one group only.
-2. If a group matches an EXISTING FAQ entry, set existing_faq to its code (such as "F2") and leave section_id, question, answer, question_zh and answer_zh empty. Do this for every match. If the entry says (needs an answer), still write section_id, answer and answer_zh for it.
+2. If a group matches an EXISTING or UNANSWERED FAQ entry, set existing_faq to its code (such as "F2") and leave section_id, question, answer, question_zh and answer_zh empty. Do this for every match.
 3. Otherwise it is a new group: existing_faq is empty. Return at most ${MAX_DRAFTS + 3} new groups, the most asked first.
 4. For a new group write:
    - question: short and clear, the way a player would ask it, in English;
@@ -61,13 +65,16 @@ export async function findCommonQuestions(deps: Deps): Promise<{ added: number; 
   const groups = groupQuestions(messages).filter((g) => !g.question.includes('@')).slice(0, MAX_QUESTIONS);
   if (!groups.length) return { added: 0, updated: 0 };
 
+  const listFaq = (wanted: (f: FaqRow) => boolean) => faq.flatMap((f, i) => (wanted(f) ? `F${i + 1}. ${f.question}` : [])).join('\n') || '(none)';
   const text = `GUIDE SECTIONS\n${GUIDE_TEXT}
 
 NAME TRANSLATIONS\n${glossaryLines(deps.guideZh.glossary, GUIDE_TEXT)}
 
 PLAYER QUESTIONS\n${groups.map((g, i) => `${i + 1}. ${clean(g.question, 200)} (${g.chats.size} chats)`).join('\n')}
 
-EXISTING FAQ\n${faq.map((f, i) => `F${i + 1}. ${f.question}${isBlank(f) ? ' (needs an answer)' : ''}`).join('\n') || '(none)'}`;
+EXISTING FAQ\n${listFaq((f) => !isBlank(f))}
+
+UNANSWERED FAQ\n${listFaq(isBlank)}`;
   const found = await deps.gemini.generate(PROMPT, [{ role: 'user', parts: [{ text }] }], (raw) => Found.safeParse(raw).data ?? null, undefined, SCHEMA);
 
   const used = new Set<number>(); // a question counts for one FAQ only
@@ -82,24 +89,31 @@ EXISTING FAQ\n${faq.map((f, i) => `F${i + 1}. ${f.question}${isBlank(f) ? ' (nee
   };
 
   /** The answer, but only when a real guide section is behind it. Without one the AI may have made it up. */
-  const answerOf = (group: z.infer<typeof Found>['groups'][number]) => {
+  const answerOf = (group: { section_id: string; answer: string; answer_zh: string }) => {
     const section = SECTIONS.get(group.section_id.replace(/section:|[[\]\s]/g, '')); // the AI sometimes writes "[section:rebirth]"
     const answer = section ? clean(group.answer, 3000) : '';
     return { answer, answer_zh: (answer && clean(group.answer_zh, 3000)) || null, source_url: answer ? section!.url : null };
   };
 
+  const byCode = (code: string) => faq[Number(code.replace(/\D/g, '')) - 1]; // "F2" → the second entry
+
+  let filled = 0; // blank drafts that now have an answer
+  for (const item of found.unanswered) {
+    const draft = byCode(item.faq);
+    const written = answerOf(item);
+    if (!draft || !isBlank(draft) || !written.answer) continue;
+    await deps.store.updateFaq(draft.id, written);
+    filled++;
+  }
+
   const counts = new Map<FaqRow, number>();
-  const filled = new Map<FaqRow, ReturnType<typeof answerOf>>(); // blank drafts that now have an answer
   const drafts: Parameters<Deps['store']['createFaq']>[0][] = [];
   const questions = new Set(faq.map((f) => f.question.toLowerCase()));
   for (const group of found.groups) {
     const asked_count = countChats(group.question_numbers);
     if (group.existing_faq) {
-      const match = faq[Number(group.existing_faq.replace(/\D/g, '')) - 1];
-      if (!match) continue;
-      counts.set(match, (counts.get(match) ?? 0) + asked_count);
-      const written = answerOf(group);
-      if (isBlank(match) && written.answer) filled.set(match, written);
+      const match = byCode(group.existing_faq);
+      if (match) counts.set(match, (counts.get(match) ?? 0) + asked_count);
       continue;
     }
     const question = clean(group.question, 300);
@@ -113,9 +127,8 @@ EXISTING FAQ\n${faq.map((f, i) => `F${i + 1}. ${f.question}${isBlank(f) ? ' (nee
   }
   const best = drafts.sort((a, b) => b.asked_count! - a.asked_count!).slice(0, MAX_DRAFTS);
   for (const draft of best) await deps.store.createFaq(draft);
-  for (const [f, written] of filled) await deps.store.updateFaq(f.id, written);
   // An entry the AI didn't mention keeps its old count.
   const changed = [...counts].filter(([f, asked]) => f.status !== 'dismissed' && asked > 0 && asked !== f.asked_count);
   for (const [f, asked_count] of changed) await deps.store.updateFaq(f.id, { asked_count });
-  return { added: best.length + filled.size, updated: changed.length };
+  return { added: best.length + filled, updated: changed.length };
 }

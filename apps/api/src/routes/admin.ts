@@ -1,12 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import type { FastifyBaseLogger, FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { BotReply } from '../../../../packages/shared/src/blocks.ts';
 import { ticketLabel } from '../../../../packages/shared/src/api.ts';
 import type { Deps } from '../app.ts';
 import { answerQuestion, replyToText } from '../lib/answer.ts';
 import { requireAgent } from '../lib/auth.ts';
-import { FAQ_DOC_NAME, faqDocument } from '../lib/faq.ts';
 import { computeStats, filterSessions, OUTCOMES, PAGES, previousRange, type StatsFilter, type StatsRange } from '../lib/stats.ts';
 import { syncSession } from '../lib/sync.ts';
 
@@ -16,7 +15,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const ReplyBody = z.object({ text: z.string().trim().min(1).max(2000) });
 export const RESOLVE_QUESTION = 'Did this solve your problem?';
 const resolveQuestion = (): BotReply => ({ blocks: [{ type: 'text', markdown: RESOLVE_QUESTION }], suggestions: [], sources: [], images: [], ask: 'resolve' });
-const FaqBody = z.object({ question: z.string().trim().min(3).max(300), answer: z.string().trim().min(3).max(3000) });
 const TeamBody = z.object({
   email: z.string().trim().email().max(200),
   displayName: z.string().trim().min(1).max(60),
@@ -43,24 +41,9 @@ const StatsQuery = z.object({
   offset: z.coerce.number().int().min(-840).max(840).default(0), // the viewer's time zone, in minutes
 });
 
-export const FAQ_SYNC_ERROR = "Saved, but Pip's knowledge didn't update. Save it again in a minute.";
-
 export function registerAdminRoutes(app: FastifyInstance, deps: Deps) {
   const agent = { preHandler: requireAgent(deps) };
   const admin = { preHandler: requireAgent(deps, 'admin') };
-  const { DIFY_PUBLIC_DATASET_ID: dataset, DIFY_ADMIN_FAQ_DOCUMENT_ID: faqDoc } = deps.env;
-  // The database is the source of truth; Pip's copy in Dify is rebuilt from it after every change, so a failed
-  // rebuild is fixed by the next save.
-  const syncFaq = async (reply: FastifyReply, log: FastifyBaseLogger) => {
-    try {
-      await deps.dify.updateDocumentByText(dataset, faqDoc, FAQ_DOC_NAME, faqDocument(await deps.store.listFaq()));
-      return true;
-    } catch (error) {
-      log.error(error);
-      reply.code(502).send({ error: FAQ_SYNC_ERROR });
-      return false;
-    }
-  };
 
   app.post('/admin/sync', agent, async (req) => {
     const sessions = await deps.store.listSessions(['waiting_human', 'human'], BATCH_SYNC_LIMIT);
@@ -126,32 +109,6 @@ export function registerAdminRoutes(app: FastifyInstance, deps: Deps) {
       datasetIds: [deps.env.DIFY_PUBLIC_DATASET_ID, deps.env.DIFY_INTERNAL_DATASET_ID],
     });
     return { text: replyToText({ ...suggestion, blocks: suggestion.blocks.filter((b) => b.type !== 'handoff') }) };
-  });
-
-  app.get('/admin/faq', agent, async () => ({ entries: await deps.store.listFaq() }));
-
-  app.post('/admin/faq', agent, async (req, reply) => {
-    const body = FaqBody.safeParse(req.body);
-    if (!body.success) return reply.code(400).send({ error: 'Question and answer are required.' });
-    const row = await deps.store.createFaq({ ...body.data, created_by: req.userId });
-    if (!(await syncFaq(reply, req.log))) return;
-    return { entry: row };
-  });
-
-  app.patch<{ Params: { id: string } }>('/admin/faq/:id', agent, async (req, reply) => {
-    const body = FaqBody.safeParse(req.body);
-    if (!body.success) return reply.code(400).send({ error: 'Question and answer are required.' });
-    const row = await deps.store.updateFaq(req.params.id, body.data);
-    if (!row) return reply.code(404).send({ error: 'FAQ entry not found' });
-    if (!(await syncFaq(reply, req.log))) return;
-    return { entry: row };
-  });
-
-  app.delete<{ Params: { id: string } }>('/admin/faq/:id', agent, async (req, reply) => {
-    const row = await deps.store.deleteFaq(req.params.id);
-    if (!row) return reply.code(404).send({ error: 'FAQ entry not found' });
-    if (!(await syncFaq(reply, req.log))) return;
-    return reply.code(204).send();
   });
 
   app.get('/admin/gaps', agent, async () => ({ gaps: await deps.store.listGaps() }));

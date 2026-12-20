@@ -36,6 +36,16 @@ export interface PublicSettings {
   voiceMode?: VoiceMode;
 }
 
+/** One answer in "Popular questions" on the website. */
+export interface PublicFaq {
+  id: string;
+  question: string;
+  answer: string;
+  questionZh: string | null;
+  answerZh: string | null;
+  sourceUrl: string | null;
+}
+
 export const ZH_DEFAULTS = {
   greeting: '你好，我是 Pip！关于 Sleep Pets & Chop Trees 的问题都可以问我。',
   starterQuestions: ['怎么转生？', '怎么抓到第一只宠物？', '怎么快速获得木材？'],

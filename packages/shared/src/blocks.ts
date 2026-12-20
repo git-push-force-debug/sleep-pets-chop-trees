@@ -98,8 +98,9 @@ const stripLimits = (node: unknown): unknown =>
 const MissingDetail = z.enum(['none', 'biome', 'animal', 'gun', 'rarity', 'rebirth_stage', 'other']);
 
 // Gemini rejects schemas with many length limits ("too many states"); the server clamps and re-validates instead.
+export const toGeminiSchema = (schema: z.ZodType) => stripLimits(z.toJSONSchema(schema)) as Record<string, unknown>;
+
 export function geminiResponseSchema(voice = false) {
   const { spoken: _, ...text } = GeminiAnswerSchema.shape;
-  const schema = z.object({ missing_detail: MissingDetail, ...(voice && VoiceStart.shape), ...text });
-  return stripLimits(z.toJSONSchema(schema)) as Record<string, unknown>;
+  return toGeminiSchema(z.object({ missing_detail: MissingDetail, ...(voice && VoiceStart.shape), ...text }));
 }

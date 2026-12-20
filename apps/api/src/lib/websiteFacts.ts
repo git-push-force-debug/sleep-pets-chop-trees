@@ -109,8 +109,8 @@ ${list(leads.map((s) => `${local(s.handoff_at!)} | ${s.roblox_username || 'not g
 UNANSWERED QUESTIONS (Pip could not find these in the guide; shown on the Knowledge page), ${gaps.length} open
 ${list(gaps.slice(0, 50).map((g) => `${local(g.created_at)} | ${short(g.question)}`))}
 
-TEAM ANSWERS (FAQ)
-${list(faq.map((f) => `Q: ${short(f.question)} A: ${short(f.answer, 400)}`))}
+FAQ (published answers are on the website and used by Pip; drafts wait for the team on the FAQ page)
+${list(faq.filter((f) => f.status !== 'dismissed').map((f) => `${f.status} | asked in ${f.asked_count} chats | Q: ${short(f.question)} A: ${short(f.answer, 400) || 'needs an answer'}`))}
 
 TEAM
 ${list(team.map((a) => `${a.display_name} (${a.role}), ${a.email ?? 'no email'}`))}

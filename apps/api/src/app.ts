@@ -11,6 +11,7 @@ import type { Store } from './lib/store.ts';
 import { registerAdminRoutes } from './routes/admin.ts';
 import { registerAskAiRoutes } from './routes/askAi.ts';
 import { registerChatRoutes } from './routes/chat.ts';
+import { registerFaqRoutes } from './routes/faq.ts';
 import { registerPaidVoiceRoutes } from './routes/paidVoice.ts';
 
 export interface Deps {
@@ -52,6 +53,7 @@ export function buildApp(deps: Deps) {
   registerChatRoutes(app, deps);
   registerPaidVoiceRoutes(app, deps);
   registerAdminRoutes(app, deps);
+  registerFaqRoutes(app, deps);
   registerAskAiRoutes(app, deps);
   return app;
 }

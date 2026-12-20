@@ -61,7 +61,14 @@ export function createGeminiClient(
   const voiceSchema = geminiResponseSchema(true);
 
   return {
-    async generate<T>(system: string, contents: GeminiContent[], parse: (raw: unknown) => T | null, preview?: (start: unknown) => void): Promise<T> {
+    /** `schema` is the shape of the answer. Leave it out for Pip's normal chat answers. */
+    async generate<T>(
+      system: string,
+      contents: GeminiContent[],
+      parse: (raw: unknown) => T | null,
+      preview?: (start: unknown) => void,
+      schema: Record<string, unknown> = preview ? voiceSchema : textSchema,
+    ): Promise<T> {
       const method = preview ? 'streamGenerateContent?alt=sse' : 'generateContent';
       const budget = cfg.budgetMs ?? BUDGET_MS;
       const deadline = Date.now() + budget;
@@ -78,7 +85,7 @@ export function createGeminiClient(
               generationConfig: {
                 temperature: 0.3,
                 responseMimeType: 'application/json',
-                responseJsonSchema: preview ? voiceSchema : textSchema,
+                responseJsonSchema: schema,
                 thinkingConfig: { thinkingLevel: 'minimal' },
               },
             }),

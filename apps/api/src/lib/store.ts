@@ -50,7 +50,15 @@ export interface AgentRow {
 export interface FaqRow {
   id: string;
   question: string;
+  /** Empty on a draft the guide couldn't answer. */
   answer: string;
+  question_zh: string | null;
+  answer_zh: string | null;
+  status: 'draft' | 'published' | 'dismissed';
+  /** Different chats that asked this in the last 90 days. */
+  asked_count: number;
+  /** The guide page the answer came from. */
+  source_url: string | null;
   dify_segment_id: string | null;
   created_by: string | null;
   created_at: string;
@@ -92,10 +100,11 @@ export interface Store {
   listLeads(limit: number): Promise<SessionRow[]>;
   /** Every chat started in this period, with all their messages, oldest first. */
   statsData(fromIso: string, toIso: string): Promise<{ sessions: SessionRow[]; messages: MessageRow[] }>;
+  /** All entries, newest first: drafts, published and dismissed. */
   listFaq(): Promise<FaqRow[]>;
-  createFaq(row: Pick<FaqRow, 'question' | 'answer' | 'created_by'>): Promise<FaqRow>;
-  updateFaq(id: string, patch: Partial<Pick<FaqRow, 'question' | 'answer' | 'dify_segment_id'>>): Promise<FaqRow | null>;
-  deleteFaq(id: string): Promise<FaqRow | null>;
+  /** Published unless `status` says otherwise. */
+  createFaq(row: Pick<FaqRow, 'question' | 'answer' | 'created_by'> & Partial<FaqRow>): Promise<FaqRow>;
+  updateFaq(id: string, patch: Partial<FaqRow>): Promise<FaqRow | null>;
   listGaps(): Promise<GapRow[]>;
   resolveGap(id: string): Promise<void>;
   listAgents(): Promise<(AgentRow & { email: string | null })[]>;
@@ -195,7 +204,6 @@ export function createSupabaseStore(db: SupabaseClient): Store {
     listFaq: async () => (await one(db.from('faq_entries').select('*').order('created_at', { ascending: false }))) ?? [],
     createFaq: async (row) => (await one(db.from('faq_entries').insert(row).select('*').single()))!,
     updateFaq: (id, patch) => one(db.from('faq_entries').update(patch).eq('id', id).select('*').maybeSingle()),
-    deleteFaq: (id) => one(db.from('faq_entries').delete().eq('id', id).select('*').maybeSingle()),
     listGaps: async () =>
       (await one(db.from('bot_gaps').select('*').eq('resolved', false).order('created_at', { ascending: false }).limit(200))) ?? [],
     resolveGap: async (id) => {

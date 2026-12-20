@@ -3,7 +3,7 @@ import { useUiLabels } from './labels.tsx';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Block, BotReply as Reply } from '../blocks.ts';
 import type { GuideImage } from '../guide.ts';
-import { CalloutBlock, CardBlock, HandoffBlock, ImagesBlock, ResolveAsk, StatsBlock, StepsBlock, TableBlock, TextBlock } from './Blocks.tsx';
+import { CalloutBlock, CardBlock, ChoicesBlock, HandoffBlock, ImagesBlock, ResolveAsk, StatsBlock, StepsBlock, TableBlock, TextBlock } from './Blocks.tsx';
 import { Lightbox } from './Lightbox.tsx';
 import { usePrefersReducedMotion } from './motion.ts';
 import { Typewriter } from './Typewriter.tsx';
@@ -23,7 +23,7 @@ interface Props {
   footer?: ReactNode;
   /** Called once the entrance has finished (immediately when nothing animates). */
   onDone?: () => void;
-  /** Reply chips only on the latest answer, before the player has replied (default true). */
+  /** Reply chips and Smart Question buttons only on the latest answer, before the player has replied (default true). */
   showSuggestions?: boolean;
   /** Answer to a "solved?" question (reply.ask === 'resolve'); buttons show only when `askActive`. */
   onResolve?: (solved: boolean) => void;
@@ -63,6 +63,7 @@ export function BotReply({ reply, onSuggestion, onHandoff, animate = false, hand
       case 'callout': return <CalloutBlock block={block} />;
       case 'card': return <CardBlock block={block} images={images} onOpen={setLightbox} />;
       case 'handoff': return <HandoffBlock block={block} onHandoff={onHandoff} disabled={handoffDisabled} />;
+      case 'choices': return <ChoicesBlock block={block} onChoose={onSuggestion} active={showSuggestions} />;
     }
   };
 

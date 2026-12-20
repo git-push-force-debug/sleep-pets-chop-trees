@@ -20,6 +20,12 @@ describe('topQuestions', () => {
     expect(topQuestions(messages, 1)).toHaveLength(1);
   });
 
+  it('does not count a tapped answer as a question', () => {
+    const asked = { ...ask('a', '', 'bot'), reply: { blocks: [{ type: 'choices', question: 'Which biome?', options: ['Grassland gate area', 'Savanna'] }], suggestions: [], sources: [], images: [] } } as MessageRow;
+    expect(topQuestions([ask('a', 'Do I need a flying pet?'), asked, ask('a', 'Grassland gate area')])).toEqual([{ question: 'Do I need a flying pet?', chats: 1 }]);
+    expect(topQuestions([asked, ask('a', 'Which dart gun is best for me?')])).toEqual([{ question: 'Which dart gun is best for me?', chats: 1 }]);
+  });
+
   it('skips greetings, one-word replies and everything Pip or the team wrote', () => {
     const messages = [ask('a', 'Hello Pip!'), ask('b', 'Savanna'), ask('c', '你好'), ask('d', 'How do I rebirth?', 'bot'), ask('e', 'We will look into it', 'agent')];
     expect(topQuestions(messages)).toEqual([]);

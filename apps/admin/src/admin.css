@@ -172,6 +172,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .spct-stat b { font: 600 20px var(--font); }
 .spct-handoff { border-width: 1px; border-color: var(--line); }
 .spct-handoff .spct-handoff-title { font: 600 14px var(--font); color: var(--ink); }
+.spct-choices p { font: 600 14px var(--font); }
+.spct-choices .spct-pill { min-height: 36px; padding: 0 14px; border: 1px solid #d1d5db; background: var(--panel); color: var(--ink); font: 500 13px var(--font); box-shadow: none; }
 .spct-sources { font: 400 12px var(--font); }
 .spct-sources a, .spct-text a { font-weight: 500; }
 

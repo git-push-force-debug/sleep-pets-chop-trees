@@ -154,6 +154,18 @@ export const CardBlock = ({ block, images, onOpen }: { block: Of<'card'>; images
   );
 };
 
+/** Smart Question: Pip asks back and the player taps an answer. The buttons only work on the newest message. */
+export const ChoicesBlock = ({ block, onChoose, active }: { block: Of<'choices'>; onChoose: (option: string) => void; active: boolean }) => (
+  <div className="spct-card spct-choices" role="group" aria-label={block.question}>
+    <p>{block.question}</p>
+    <div>
+      {block.options.map((option) => (
+        <RaisedPill key={option} variant="secondary" disabled={!active} onClick={() => onChoose(option)}>{option}</RaisedPill>
+      ))}
+    </div>
+  </div>
+);
+
 /** Offered only when Pip can't answer: a plain Yes / No question instead of an always-on button. */
 export function HandoffBlock({ block, onHandoff, disabled }: { block: Of<'handoff'>; onHandoff: () => void; disabled?: boolean }) {
   const [declined, setDeclined] = useState(false);

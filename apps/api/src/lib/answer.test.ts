@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { GeminiAnswer } from '../../../../packages/shared/src/blocks.ts';
 import type { GuideImage } from '../../../../packages/shared/src/guide.ts';
-import { coerceAnswer, decideHandoff, handoffReason, sanitize } from './answer.ts';
+import { coerceAnswer, decideHandoff, fillBiomeButtons, handoffReason, sanitize } from './answer.ts';
 import type { Evidence } from './dify.ts';
 
 const ev = (sectionId: string, chapter: string, imageIds: string[] = [], score = 0.7): Evidence => ({
@@ -73,6 +73,23 @@ describe('sanitize', () => {
       'https://site.test/guide/economy#b',
       'https://site.test/guide/faq#c',
     ]);
+  });
+
+  it('always gives the six biome buttons, even when Gemini sends one or none', () => {
+    const raw = (blocks: unknown[], missing_detail = 'biome') => ({ missing_detail, answer_found: true, intent: 'game_question', blocks, suggestions: [], used_section_ids: [] });
+    const ask = (blocks: unknown[], lang: 'en' | 'zh' = 'en') => coerceAnswer(fillBiomeButtons(raw(blocks), lang, { Savanna: '热带草原' }))!.blocks[0];
+    const options = ['Grassland', 'Savanna', 'Snowland', 'Desert', 'Prehistoric', 'Enchanted Grove'];
+    expect(ask([])).toEqual({ type: 'choices', question: 'Which biome do you mean?', options });
+    expect(ask([{ type: 'choices', question: 'Where are you hunting?', options: ['Desert'] }])).toEqual({ type: 'choices', question: 'Where are you hunting?', options });
+    expect(ask([], 'zh')).toMatchObject({ options: expect.arrayContaining(['热带草原（Savanna）']) });
+    expect(ask([{ type: 'text', markdown: 'No.' }])).toEqual({ type: 'text', markdown: 'No.' });
+    expect(fillBiomeButtons(raw([], 'none'), 'en', {})).toMatchObject({ blocks: [] });
+  });
+
+  it('drops a Smart Question when a person is offered', () => {
+    const ask = { type: 'choices' as const, question: 'Which biome?', options: ['Savanna', 'Desert'] };
+    const reply = sanitize(answer({ answer_found: false, blocks: [ask] }), evidence, images, 'https://site.test', true);
+    expect(reply.blocks).toEqual([{ type: 'handoff', reason: handoffReason({ intent: 'game_question', answer_found: false }) }]);
   });
 
   it('appends a hand-off block when a person should be offered', () => {

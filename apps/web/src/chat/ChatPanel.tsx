@@ -189,7 +189,7 @@ function Message({ m, chat, animate, latest, onHandoff }: { m: ChatMessage; chat
       showSuggestions={latest && !paused}
       onResolve={(solved) => void chat.resolve(solved)}
       askActive={latest && chat.state.session?.status !== 'resolved' && !chat.state.sending}
-      footer={m.reply.ask ? undefined : <Feedback chat={chat} m={m} />}
+      footer={m.reply.ask || m.reply.blocks.some((b) => b.type === 'choices') ? undefined : <Feedback chat={chat} m={m} />}
     />
   ) : (
     <div className="bubble bot">{m.content}</div>

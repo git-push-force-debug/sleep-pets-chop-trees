@@ -55,6 +55,17 @@ describe('BotReply', () => {
     expect(screen.getByRole('button', { name: 'What pet do I need?' })).toBeTruthy();
   });
 
+  it('sends the tapped answer of a Smart Question, and only on the newest message', () => {
+    const onSuggestion = vi.fn();
+    const ask: Reply = { blocks: [{ type: 'choices', question: 'Which biome are you going to?', options: ['Savanna', 'Desert'] }], suggestions: [], sources: [], images: [] };
+    const { rerender } = render(<BotReply reply={ask} onSuggestion={onSuggestion} onHandoff={() => {}} />);
+    expect(screen.getByText('Which biome are you going to?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Savanna' }));
+    expect(onSuggestion).toHaveBeenCalledWith('Savanna');
+    rerender(<BotReply reply={ask} onSuggestion={onSuggestion} onHandoff={() => {}} showSuggestions={false} />);
+    expect((screen.getByRole('button', { name: 'Desert' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('shows pictures without caption text and sources as one small link line', () => {
     const { container } = render(<BotReply reply={reply} onSuggestion={() => {}} onHandoff={() => {}} />);
     expect(container.querySelector('.spct-images figcaption')).toBeNull();

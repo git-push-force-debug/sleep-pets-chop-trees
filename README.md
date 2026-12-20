@@ -1,6 +1,6 @@
 # Sleep Pets & Chop Trees: guide site and Pip support chatbot
 
-The official guide website for the Roblox game *Sleep Pets & Chop Trees*. It includes **Pip**, a chatbot that answers only from the game guide and cites its sources. When Pip can't answer, it hands the player to a person on the team, and a support panel shows leads, conversations and a dashboard.
+The official guide website for the Roblox game *Sleep Pets & Chop Trees*. It includes **Pip**, a chatbot that answers only from the game guide and cites its sources. When Pip can't answer, it hands the player to a person on the team, and an admin page shows chats, leads, numbers and the FAQ.
 
 **Live site:** https://sleep-pets-chop-trees.vercel.app · **Demo walkthrough:** [docs/demo-script.md](docs/demo-script.md)
 
@@ -11,14 +11,14 @@ There are three small apps. The website and the admin page never talk to each ot
 ```mermaid
 flowchart LR
   Player([Player]) --> Web[Website and Pip chat<br/>apps/web]
-  Team([Team]) --> Admin[Admin page<br/>apps/admin]
+  Team([Team]) --> Admin[Admin page and Ask AI<br/>apps/admin]
   Web --> API[API<br/>apps/api]
   Admin --> API
-  API --> DB[(Supabase<br/>chats and settings)]
+  API --> DB[(Supabase<br/>chats, FAQ and settings)]
   Web -. sign-in and live updates .-> DB
   Admin -. sign-in and live updates .-> DB
   API --> Dify[Dify<br/>searches the game guide]
-  API --> Gemini[Gemini<br/>writes the answer]
+  API --> Gemini[Gemini<br/>writes answers and FAQ drafts]
   API --> Chatwoot[Chatwoot<br/>a person replies]
   API -. one-time pass .-> Eleven[ElevenLabs<br/>paid voice]
   Web -. live voice call .-> Eleven
@@ -33,12 +33,14 @@ Both apps also use Supabase directly to sign in and to read chats as they change
 4. The API saves the answer and sends it back with its source.
 5. If the guide has no answer, Pip says so and offers a person from the team.
 
+If the answer depends on something the player didn't say, Pip asks first. See [Smart Questions](#smart-questions).
+
 **Where things are**
 
 | Folder | What is inside |
 |---|---|
 | [apps/web](apps/web/src) | The guide website and the chat with Pip |
-| [apps/admin](apps/admin/src) | The admin page: chats, leads, dashboard, team and settings |
+| [apps/admin](apps/admin/src) | The admin page: chats, leads, knowledge, FAQ, numbers, Ask AI, team and settings |
 | [apps/api](apps/api/src) | The API. `routes/` is what can be asked for, and `lib/` talks to each outside service |
 | [packages/shared](packages/shared/src) | Types and screen parts used by more than one app |
 | [content](content) | The game guide in English and Chinese |
@@ -46,6 +48,61 @@ Both apps also use Supabase directly to sign in and to read chats as they change
 | [scripts](scripts) | Setup, publishing and checks |
 
 Each test sits beside the file it checks and ends in `.test.ts` or `.test.tsx`.
+
+## Smart Questions
+
+Sometimes Pip needs one more detail. Then Pip asks a short question with buttons, so the player can tap instead of type.
+
+> **Player:** Do I need a flying animal to go to another biome?
+> **Pip:** Which biome are you going to? **[Savanna] [Snowland] [Desert] …**
+
+- Pip asks only when the answer really depends on it, and never twice in a row.
+- After the tap, Pip searches the guide for the first question and the choice together.
+- In a Paid voice call Pip can ask out loud, but the buttons don't appear.
+
+| To change | Open |
+|---|---|
+| When Pip may ask | [prompt.ts](apps/api/src/lib/prompt.ts) |
+| The checks on our server | [answer.ts](apps/api/src/lib/answer.ts) |
+| How the buttons look | `ChoicesBlock` in [Blocks.tsx](packages/shared/src/ui/Blocks.tsx) |
+
+## Ask AI
+
+The team opens **Admin → Ask AI** and asks about the website in normal words, such as “How many chats did we get this week?” or “Which leads are still waiting?”
+
+1. Our code counts the numbers, the same way the Analytics page does.
+2. Gemini explains them. If something isn't there, it says so.
+
+It can only read. It can't change, send or delete anything. Player emails are swapped for codes before anything goes to Google, and put back before the answer is shown.
+
+| To change | Open |
+|---|---|
+| The page | [AskAi.tsx](apps/admin/src/pages/AskAi.tsx) |
+| The rules for the AI | [askAi.ts](apps/api/src/routes/askAi.ts) |
+| What the AI gets to know | [websiteFacts.ts](apps/api/src/lib/websiteFacts.ts) |
+
+## FAQ
+
+```mermaid
+flowchart LR
+  Ask[Players ask Pip] --> Find[Team presses<br/>Find common questions]
+  Find --> Draft[AI writes drafts]
+  Draft --> Check{Team checks}
+  Check -- Publish --> Live[On the website,<br/>and Pip uses it]
+  Check -- Edit --> Draft
+  Check -- Delete --> Gone[Never suggested again]
+```
+
+- A question needs at least 2 different chats in the last 90 days.
+- Drafts use only the game guide, in English and Chinese. If the guide has no answer, the draft says **Needs your answer**.
+- Nothing is published without the team. Published answers show under **Popular questions** on the website's FAQ page, most asked first.
+
+| To change | Open |
+|---|---|
+| The admin page | [Faq.tsx](apps/admin/src/pages/Faq.tsx) |
+| The part on the website | [PopularQuestions.tsx](apps/web/src/pages/PopularQuestions.tsx) |
+| How questions are found and drafts are written | [faqFinder.ts](apps/api/src/lib/faqFinder.ts) |
+| Publish, edit and delete | [faq.ts](apps/api/src/routes/faq.ts) |
 
 ## Pip's voice
 
@@ -137,7 +194,7 @@ Check every key with `npm run check:connections`. It prints ✓/✗ only and nev
 
 ## Set up and run
 1. `npm install`
-2. In the Supabase SQL editor, run `supabase/migrations/0001` → `0004` in order.
+2. In the Supabase SQL editor, run `supabase/migrations/0001` → `0005` in order.
 3. *(Only if the guide changed)* `npm run ingest`. The parsed guide is already in `content/`.
 4. `npm run dify:sync`: creates the Dify datasets, uploads the guide and writes the dataset ids into `.env.local`.
 5. `npx tsx --env-file=.env.local scripts/create-admins.ts`: creates admin accounts. Passwords go to `.admin-credentials`, which is gitignored and never printed.

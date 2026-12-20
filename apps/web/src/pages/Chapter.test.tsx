@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import guide from '../../../../content/guide.json' with { type: 'json' };
 import { AppRoutes } from '../App.tsx';
+import { LangProvider } from '../i18n.tsx';
 
 beforeEach(() => {
   window.matchMedia = vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof window.matchMedia;
@@ -19,7 +20,11 @@ beforeEach(() => {
     takeRecords() { return []; }
   } as unknown as typeof IntersectionObserver;
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
 
 // Guide pages are lazy-loaded, so wait for the loading text to go away.
 async function at(path: string) {
@@ -48,6 +53,38 @@ describe('guide chapter page', () => {
   it('has no page for the admin-only creator chapter', async () => {
     await at('/guide/creator');
     expect(screen.getByRole('heading', { name: 'Page not found' })).toBeTruthy();
+  });
+});
+
+describe('popular questions on the FAQ page', () => {
+  const entries = [
+    { id: '1', question: 'How do I trade pets?', answer: 'Not yet.', questionZh: '怎么交易宠物？', answerZh: '暂时不行。', sourceUrl: '/guide/player-guide#rebirth' },
+    { id: '2', question: 'When does the team reply?', answer: 'Within a day.', questionZh: null, answerZh: null, sourceUrl: null },
+  ];
+
+  it('shows the published answers above the guide text', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ entries })));
+    const { container } = await at('/guide/faq');
+    await screen.findByRole('heading', { name: 'Popular questions' });
+    expect(screen.getByText('Not yet.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Read more/ }).getAttribute('href')).toBe('/guide/player-guide#rebirth');
+    expect(container.querySelector('.guide-section')!.id).toBe('popular');
+    expect(container.querySelector('#troubleshooting')).not.toBeNull();
+  });
+
+  it('uses the Chinese text, or the English one when there is no Chinese', async () => {
+    localStorage.setItem('spct-lang', 'zh');
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ entries })));
+    render(<LangProvider><MemoryRouter initialEntries={['/guide/faq']}><AppRoutes /></MemoryRouter></LangProvider>);
+    expect(await screen.findByText('怎么交易宠物？', {}, { timeout: 5000 })).toBeTruthy();
+    expect(screen.getByText('When does the team reply?')).toBeTruthy();
+  });
+
+  it('keeps the page as it was when the answers cannot load', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
+    const { container } = await at('/guide/faq');
+    expect(container.querySelector('#troubleshooting')).not.toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Popular questions' })).toBeNull();
   });
 });
 

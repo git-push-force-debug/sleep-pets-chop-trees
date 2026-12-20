@@ -88,6 +88,8 @@ export interface Store {
   saveChatwootContact(userId: string, authToken: string, sourceId: string): Promise<void>;
   // Admin
   listSessions(statuses: SessionStatus[], limit: number): Promise<SessionRow[]>;
+  /** Chats where the player asked for a person, newest first. */
+  listLeads(limit: number): Promise<SessionRow[]>;
   /** Every chat started in this period, with all their messages, oldest first. */
   statsData(fromIso: string, toIso: string): Promise<{ sessions: SessionRow[]; messages: MessageRow[] }>;
   listFaq(): Promise<FaqRow[]>;
@@ -183,6 +185,8 @@ export function createSupabaseStore(db: SupabaseClient): Store {
     },
     listSessions: async (statuses, limit) =>
       (await one(db.from('chat_sessions').select('*').in('status', statuses).order('updated_at', { ascending: false }).limit(limit))) ?? [],
+    listLeads: async (limit) =>
+      (await one(db.from('chat_sessions').select('*').not('handoff_at', 'is', null).order('handoff_at', { ascending: false }).limit(limit))) ?? [],
     statsData: async (fromIso, toIso) => {
       const sessions = await allRows<SessionRow>((first, last) =>
         one(db.from('chat_sessions').select('*').gte('created_at', fromIso).lt('created_at', toIso).order('created_at').order('id').range(first, last)));

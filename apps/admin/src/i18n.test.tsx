@@ -57,7 +57,7 @@ const english = (el: HTMLElement) => {
 };
 
 describe('admin in 中文', () => {
-  it.each(['/', '/?chat=abcd1234', '/leads', '/knowledge', '/analytics', '/team', '/settings'])('%s has no English text', async (path) => {
+  it.each(['/', '/?chat=abcd1234', '/leads', '/knowledge', '/analytics', '/ask-ai', '/team', '/settings'])('%s has no English text', async (path) => {
     const { container } = render(
       <LangProvider>
         <MemoryRouter initialEntries={[path]}>

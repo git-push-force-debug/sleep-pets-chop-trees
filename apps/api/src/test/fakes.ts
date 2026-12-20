@@ -77,6 +77,7 @@ export function createFakeStore() {
     getChatwootContact: async (userId) => (contacts.has(userId) ? { auth_token: contacts.get(userId)! } : null),
     saveChatwootContact: async (userId, token) => void contacts.set(userId, token),
     listSessions: async (statuses, limit) => sessions.filter((s) => statuses.includes(s.status)).slice(0, limit),
+    listLeads: async (limit) => sessions.filter((s) => s.handoff_at).sort((a, b) => b.handoff_at!.localeCompare(a.handoff_at!)).slice(0, limit),
     statsData: async (from, to) => {
       const kept = sessions.filter((s) => s.created_at >= from && s.created_at < to);
       return { sessions: kept, messages: messages.filter((m) => kept.some((s) => s.id === m.session_id)) };

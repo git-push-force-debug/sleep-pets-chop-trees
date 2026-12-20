@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router';
 import type { AdminAuth } from './auth.ts';
 import { Button } from './Button.tsx';
+import { AskAi } from './pages/AskAi.tsx';
 import { Analytics } from './pages/Analytics.tsx';
 import { PageIn, ToastProvider } from './motion.tsx';
 import { Inbox } from './pages/Inbox.tsx';
@@ -55,12 +56,13 @@ export function AdminRoutes({ auth }: { auth: AdminAuth }) {
         <NavLink to="/leads">{t.nav.leads}</NavLink>
         <NavLink to="/knowledge">{t.nav.knowledge}</NavLink>
         <NavLink to="/analytics">{t.nav.analytics}</NavLink>
+        <NavLink to="/ask-ai">{t.nav.askAi}</NavLink>
         {admin && <NavLink to="/team">{t.nav.team}</NavLink>}
         {admin && <NavLink to="/settings">{t.nav.settings}</NavLink>}
         <div className="rail-foot">
           <LangSwitch className="rail-lang" />
           <span>{auth.agent.display_name} · {t.role[auth.agent.role]}</span>
-          <button type="button" className="link-btn" onClick={() => void auth.signOut()}>{t.signOut}</button>
+          <button type="button" className="link-btn" onClick={() => { sessionStorage.clear(); void auth.signOut(); }}>{t.signOut}</button>
         </div>
       </nav>
       <main className="workspace">
@@ -70,6 +72,7 @@ export function AdminRoutes({ auth }: { auth: AdminAuth }) {
           <Route path="leads" element={<Leads />} />
           <Route path="knowledge" element={<Knowledge />} />
           <Route path="analytics" element={<Analytics />} />
+          <Route path="ask-ai" element={<AskAi />} />
           {admin && <Route path="team" element={<Team me={auth.agent.user_id} />} />}
           {admin && <Route path="settings" element={<Settings />} />}
           <Route path="*" element={<Navigate to="/" replace />} />

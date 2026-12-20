@@ -75,6 +75,11 @@
 .bubble { max-width: 82%; padding: 10px 14px; font: 600 15px/1.45 var(--font); white-space: pre-wrap; overflow-wrap: anywhere; }
 .bubble.me { align-self: flex-end; background: var(--sky); color: #fff; border-radius: 18px 18px 4px 18px; }
 .bubble.bot, .bubble.agent { background: var(--panel); border-radius: 4px 18px 18px 18px; box-shadow: var(--elev-raised); font-weight: 500; }
+/* Live call: the typed words sit on top of an invisible full copy */
+.bubble.spoken { display: grid; }
+.bubble.spoken > * { grid-area: 1 / 1; }
+.bubble.spoken .spct-text { padding: 0; font: inherit; }
+.spoken-size { visibility: hidden; }
 .bubble.agent { border: 2px solid var(--meadow-tint); max-width: 100%; }
 .agent-msg { display: flex; flex-direction: column; gap: 4px; max-width: 90%; }
 .name-tag { align-self: flex-start; padding: 2px 10px; border-radius: var(--r-pill); background: var(--meadow); color: #fff; font: 800 12px var(--font); }

@@ -7,7 +7,7 @@ import type { Deps } from '../app.ts';
 import { answerQuestion, replyToText } from '../lib/answer.ts';
 import { requireAgent } from '../lib/auth.ts';
 import { FAQ_DOC_NAME, faqDocument } from '../lib/faq.ts';
-import { computeStats, filterSessions, OUTCOMES, PAGES } from '../lib/stats.ts';
+import { computeStats, filterSessions, OUTCOMES, PAGES, previousRange, type StatsFilter, type StatsRange } from '../lib/stats.ts';
 import { syncSession } from '../lib/sync.ts';
 
 const BATCH_SYNC_LIMIT = 25;
@@ -40,8 +40,8 @@ const StatsQuery = z.object({
   to: z.string().datetime().optional(),
   outcome: z.enum(OUTCOMES).optional(),
   page: z.enum(PAGES).optional(),
+  offset: z.coerce.number().int().min(-840).max(840).default(0), // the viewer's time zone, in minutes
 });
-
 
 export const FAQ_SYNC_ERROR = "Saved, but Pip's knowledge didn't update. Save it again in a minute.";
 
@@ -162,29 +162,41 @@ export function registerAdminRoutes(app: FastifyInstance, deps: Deps) {
   });
 
   // Shared by the dashboard and its CSV export: date range, outcome and starting page.
-  const filtered = async (raw: unknown) => {
+  const readFilters = (raw: unknown): { range: StatsRange; filter: StatsFilter } | null => {
     const query = StatsQuery.safeParse(raw);
     if (!query.success) return null;
-    const to = query.data.to ?? new Date().toISOString();
-    const from = query.data.from ?? new Date(new Date(to).getTime() - 30 * DAY_MS).toISOString();
+    const { offset, ...filter } = query.data;
+    const to = filter.to ?? new Date().toISOString();
+    const from = filter.from ?? new Date(new Date(to).getTime() - 30 * DAY_MS).toISOString();
+    return from < to ? { range: { from, to, offset }, filter } : null;
+  };
+  const load = async ({ from, to }: StatsRange, filter: StatsFilter) => {
     const { sessions, messages } = await deps.store.statsData(from, to);
-    const kept = filterSessions(sessions, query.data);
+    const kept = filterSessions(sessions, filter);
     const ids = new Set(kept.map((s) => s.id));
-    return { from, to, sessions: kept, messages: messages.filter((m) => ids.has(m.session_id)) };
+    return { sessions: kept, messages: messages.filter((m) => ids.has(m.session_id)) };
   };
 
   app.get('/admin/stats', agent, async (req, reply) => {
-    const data = await filtered(req.query);
-    if (!data) return reply.code(400).send({ error: 'Invalid filters' });
-    return { from: data.from, to: data.to, ...computeStats(data.sessions, data.messages) };
+    const filters = readFilters(req.query);
+    if (!filters) return reply.code(400).send({ error: 'Invalid filters' });
+    const { range, filter } = filters;
+    const before = previousRange(range);
+    const [now, earlier] = await Promise.all([load(range, filter), load(before, filter)]);
+    const { botOnly, handedOff, medianFirstReplyMinutes, medianResolutionMinutes, feedback } = computeStats(earlier.sessions, earlier.messages, before);
+    return {
+      ...range,
+      ...computeStats(now.sessions, now.messages, range),
+      previous: { botOnly, handedOff, medianFirstReplyMinutes, medianResolutionMinutes, feedback },
+    };
   });
 
   // One row per message in the filtered chats, for the dashboard's "Export conversations (CSV)".
   app.get('/admin/export/conversations', agent, async (req, reply) => {
-    const data = await filtered(req.query);
-    if (!data) return reply.code(400).send({ error: 'Invalid filters' });
-    const messages = await deps.store.messagesForSessions(data.sessions.map((s) => s.id));
-    const byId = new Map(data.sessions.map((s) => [s.id, s]));
+    const filters = readFilters(req.query);
+    if (!filters) return reply.code(400).send({ error: 'Invalid filters' });
+    const { sessions, messages } = await load(filters.range, filters.filter);
+    const byId = new Map(sessions.map((s) => [s.id, s]));
     const rows = messages.map((m) => {
       const s = byId.get(m.session_id)!;
       return {

@@ -88,9 +88,8 @@ export interface Store {
   saveChatwootContact(userId: string, authToken: string, sourceId: string): Promise<void>;
   // Admin
   listSessions(statuses: SessionStatus[], limit: number): Promise<SessionRow[]>;
+  /** Every chat started in this period, with all their messages, oldest first. */
   statsData(fromIso: string, toIso: string): Promise<{ sessions: SessionRow[]; messages: MessageRow[] }>;
-  /** Every message (all roles) of these chats, oldest first — for CSV export. */
-  messagesForSessions(sessionIds: string[]): Promise<MessageRow[]>;
   listFaq(): Promise<FaqRow[]>;
   createFaq(row: Pick<FaqRow, 'question' | 'answer' | 'created_by'>): Promise<FaqRow>;
   updateFaq(id: string, patch: Partial<Pick<FaqRow, 'question' | 'answer' | 'dify_segment_id'>>): Promise<FaqRow | null>;
@@ -108,12 +107,32 @@ export interface Store {
 }
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const PAGE_SIZE = 1000; // Supabase never returns more rows than this in one request
+const IDS_PER_REQUEST = 100; // the ids go in the web address, which has a length limit
+
+/** Loads page after page until there are no rows left, so big numbers are never cut short. */
+export async function allRows<T>(page: (first: number, last: number) => Promise<T[] | null>): Promise<T[]> {
+  const rows: T[] = [];
+  for (;;) {
+    const next = (await page(rows.length, rows.length + PAGE_SIZE - 1)) ?? [];
+    rows.push(...next);
+    if (next.length < PAGE_SIZE) return rows;
+  }
+}
 
 export function createSupabaseStore(db: SupabaseClient): Store {
   const one = async <T>(q: PromiseLike<{ data: T | null; error: { message: string } | null }>): Promise<T | null> => {
     const { data, error } = await q;
     if (error) throw new Error(error.message);
     return data;
+  };
+
+  const messagesForSessions = async (sessionIds: string[]): Promise<MessageRow[]> => {
+    const groups: string[][] = [];
+    for (let i = 0; i < sessionIds.length; i += IDS_PER_REQUEST) groups.push(sessionIds.slice(i, i + IDS_PER_REQUEST));
+    const rows = await Promise.all(groups.map((ids) =>
+      allRows<MessageRow>((first, last) => one(db.from('messages').select('*').in('session_id', ids).order('created_at').order('id').range(first, last)))));
+    return rows.flat().sort((a, b) => a.created_at.localeCompare(b.created_at));
   };
 
   return {
@@ -165,16 +184,10 @@ export function createSupabaseStore(db: SupabaseClient): Store {
     listSessions: async (statuses, limit) =>
       (await one(db.from('chat_sessions').select('*').in('status', statuses).order('updated_at', { ascending: false }).limit(limit))) ?? [],
     statsData: async (fromIso, toIso) => {
-      const sessions =
-        (await one(db.from('chat_sessions').select('*').gte('created_at', fromIso).lt('created_at', toIso).limit(5000))) ?? [];
-      const ids = (sessions as SessionRow[]).map((x) => x.id);
-      const messages = ids.length
-        ? ((await one(db.from('messages').select('*').in('session_id', ids).in('role', ['bot', 'agent']).limit(20000))) ?? [])
-        : [];
-      return { sessions: sessions as SessionRow[], messages: messages as MessageRow[] };
+      const sessions = await allRows<SessionRow>((first, last) =>
+        one(db.from('chat_sessions').select('*').gte('created_at', fromIso).lt('created_at', toIso).order('created_at').order('id').range(first, last)));
+      return { sessions, messages: await messagesForSessions(sessions.map((s) => s.id)) };
     },
-    messagesForSessions: async (ids) =>
-      ids.length ? ((await one(db.from('messages').select('*').in('session_id', ids).order('created_at').limit(20000))) ?? []) as MessageRow[] : [],
     listFaq: async () => (await one(db.from('faq_entries').select('*').order('created_at', { ascending: false }))) ?? [],
     createFaq: async (row) => (await one(db.from('faq_entries').insert(row).select('*').single()))!,
     updateFaq: (id, patch) => one(db.from('faq_entries').update(patch).eq('id', id).select('*').maybeSingle()),

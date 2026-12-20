@@ -24,7 +24,9 @@ vi.mock('./data.ts', () => ({
   adminApi: vi.fn(async (path: string) =>
     path.startsWith('/admin/stats')
       ? { chatsPerDay: [{ date: '2026-11-25', count: 3, handed: 1 }], outcomes: { bot: 2, waiting: 1, team: 0, resolved: 0 }, botOnly: 2, handedOff: 1,
-          medianFirstReplyMinutes: 4, medianResolutionMinutes: null, feedback: { up: 2, down: 1 }, topSections: [{ title: 'Unlock the six ranch tiers', url: 'https://site.test/guide/player-guide#rebirth', count: 2 }] }
+          medianFirstReplyMinutes: 4, medianResolutionMinutes: null, feedback: { up: 2, down: 1 },
+          previous: { botOnly: 1, handedOff: 0, medianFirstReplyMinutes: null, medianResolutionMinutes: null, feedback: { up: 0, down: 0 } },
+          topQuestions: [{ question: '怎么转生？', chats: 2 }], topSections: [{ title: 'Unlock the six ranch tiers', url: 'https://site.test/guide/player-guide#rebirth', count: 2 }] }
       : responses[path] ?? {}),
 }));
 vi.mock('./auth.ts', () => ({

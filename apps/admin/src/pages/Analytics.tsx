@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Button } from '../Button.tsx';
+import { DayChart, type Day } from '../DayChart.tsx';
 import { downloadCsv } from '../csv.ts';
 import { adminApi } from '../data.ts';
 import { CountUp, useToast } from '../motion.tsx';
@@ -8,14 +9,19 @@ import { currentStrings, useLang } from '../i18n.tsx';
 import guideZh from '../../../../content/guide.public.zh.json' with { type: 'json' };
 import type { Guide } from '../../../../packages/shared/src/guide.ts';
 
-interface Stats {
-  chatsPerDay: { date: string; count: number; handed: number }[];
-  outcomes: { bot: number; waiting: number; team: number; resolved: number };
+/** The numbers in the boxes at the top. */
+interface Totals {
   botOnly: number;
   handedOff: number;
   medianFirstReplyMinutes: number | null;
   medianResolutionMinutes: number | null;
   feedback: { up: number; down: number };
+}
+interface Stats extends Totals {
+  previous: Totals; // the same numbers for the equally long period before
+  chatsPerDay: Day[];
+  outcomes: { bot: number; waiting: number; team: number; resolved: number };
+  topQuestions: { question: string; chats: number }[];
   topSections: { title: string; url: string; count: number }[];
 }
 
@@ -24,13 +30,21 @@ const OUTCOMES = ['', 'bot', 'handed', 'resolved'] as const;
 const PAGES = ['', 'home', 'guide', 'support'] as const;
 // Chinese section titles by anchor, for the most-used sections chart (stored replies keep the title they were sent with).
 const ZH_TITLES = new Map((guideZh as Guide).chapters.flatMap((c) => c.sections.map((s) => [s.id, s.title])));
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 const mins = (v: number | null) => {
   const t = currentStrings();
   return v === null ? '—' : v < 60 ? t.minutes(v) : t.hours((v / 60).toFixed(1));
 };
 const pct = (part: number, total: number) => (total ? `${Math.round((part / total) * 100)}%` : '—');
+
+/** Midnight of a day, in the viewer's own time zone. `addDays(new Date(), 0)` is the start of today. */
+const addDays = (date: Date, days: number) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+/** "+12%" against the period before, or nothing when there was nothing to compare with. */
+const change = (now: number, before: number) => {
+  if (!before) return '';
+  const percent = Math.round(((now - before) / before) * 100);
+  return `${percent > 0 ? '+' : ''}${percent}%`;
+};
 
 /** Horizontal bar chart: one labelled bar per item, scaled to the largest value. */
 type Bar = { label: string; value: number; color?: string; href?: string; onClick?: () => void; active?: boolean };
@@ -45,7 +59,7 @@ function HBars({ items, label }: { items: Bar[]; label: string }) {
           {i.onClick ? (
             <button type="button" className="hbar-label hbar-btn" onClick={i.onClick} aria-pressed={!!i.active}>{i.label}</button>
           ) : (
-            <span className="hbar-label">{i.href ? <a href={i.href} target="_blank" rel="noopener noreferrer">{i.label}</a> : i.label}</span>
+            <span className="hbar-label" title={i.label}>{i.href ? <a href={i.href} target="_blank" rel="noopener noreferrer">{i.label}</a> : i.label}</span>
           )}
           <span className="hbar-track"><span className="hbar" style={{ width: `${(i.value / max) * 100}%`, background: i.color }} /></span>
           <b><CountUp value={String(i.value)} /></b>
@@ -64,22 +78,31 @@ export function Analytics() {
   const toast = useToast();
   const { t, lang } = useLang();
   const [stats, setStats] = useState<Stats | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
 
   // The same three filters drive every tile, every chart and the export.
   const query = useMemo(() => {
-    const q = day
-      ? new URLSearchParams({ from: new Date(`${day}T00:00:00Z`).toISOString(), to: new Date(new Date(`${day}T00:00:00Z`).getTime() + DAY_MS).toISOString() })
-      : new URLSearchParams({ from: new Date(Date.now() - range * DAY_MS).toISOString() });
+    const start = day ? new Date(`${day}T00:00:00`) : addDays(new Date(), 1 - range);
+    const q = new URLSearchParams({ from: start.toISOString(), offset: String(start.getTimezoneOffset()) });
+    if (day) q.set('to', addDays(start, 1).toISOString());
     if (outcome) q.set('outcome', outcome);
     if (page) q.set('page', page);
     return q.toString();
   }, [range, outcome, page, day]);
 
   useEffect(() => {
+    let current = true; // a slow, older answer must not replace a newer one
     setError(null);
-    adminApi<Stats>(`/admin/stats?${query}`).then(setStats).catch((e) => setError(e.message));
+    setLoading(true);
+    adminApi<Stats>(`/admin/stats?${query}`)
+      .then((s) => current && setStats(s))
+      .catch((e) => current && setError(e.message))
+      .finally(() => current && setLoading(false));
+    return () => {
+      current = false;
+    };
   }, [query]);
 
   const exportCsv = async () => {
@@ -98,7 +121,8 @@ export function Analytics() {
   };
 
   const total = stats ? stats.botOnly + stats.handedOff : 0;
-  const maxDay = Math.max(1, ...(stats?.chatsPerDay.map((d) => d.count) ?? []));
+  const before = stats?.previous;
+  const totalBefore = before ? before.botOnly + before.handedOff : 0;
   const votes = stats ? stats.feedback.up + stats.feedback.down : 0;
 
   return (
@@ -137,45 +161,34 @@ export function Analytics() {
       {!stats ? (
         <p className="hint">{t.loading}</p>
       ) : (
-        <>
+        <div className={`stack results ${loading ? 'updating' : ''}`} aria-busy={loading}>
           <div className="tiles">
             {([
-              [t.tiles.chats, String(total), ''],
-              [t.tiles.pipOnly, pct(stats.botOnly, total), 'bot'],
-              [t.tiles.handed, String(stats.handedOff), 'handed'],
-              [t.tiles.firstReply, mins(stats.medianFirstReplyMinutes), null],
-              [t.tiles.resolve, mins(stats.medianResolutionMinutes), 'resolved'],
-              [t.tiles.helpful, `${stats.feedback.up} / ${stats.feedback.down}`, null],
-            ] as const).map(([label, value, filter]) =>
-              filter === null ? (
-                <div key={label} className="tile"><span>{label}</span><b><CountUp value={value} /></b></div>
-              ) : (
-                <button key={label} type="button" className={`tile tile-btn ${outcome === filter ? 'on' : ''}`} aria-pressed={outcome === filter}
-                  title={filter ? t.showOnly(label) : t.showAll} onClick={() => setOutcome(outcome === filter ? '' : filter)}>
-                  <span>{label}</span><b><CountUp value={value} /></b>
+              [t.tiles.chats, String(total), '', String(totalBefore), change(total, totalBefore)],
+              [t.tiles.pipOnly, pct(stats.botOnly, total), 'bot', pct(before!.botOnly, totalBefore), ''],
+              [t.tiles.handed, String(stats.handedOff), 'handed', String(before!.handedOff), change(stats.handedOff, before!.handedOff)],
+              [t.tiles.firstReply, mins(stats.medianFirstReplyMinutes), null, mins(before!.medianFirstReplyMinutes), ''],
+              [t.tiles.resolve, mins(stats.medianResolutionMinutes), 'resolved', mins(before!.medianResolutionMinutes), ''],
+              [t.tiles.helpful, `${stats.feedback.up} / ${stats.feedback.down}`, null, `${before!.feedback.up} / ${before!.feedback.down}`, ''],
+            ] as const).map(([label, value, filter, valueBefore, changed]) => {
+              const content = <><span>{label}</span><b><CountUp value={value} /></b><small>{changed && <strong>{changed}</strong>} {t.before(valueBefore)}</small></>;
+              if (filter === null) return <div key={label} className="tile">{content}</div>;
+              const on = filter !== '' && outcome === filter;
+              return (
+                <button key={label} type="button" className={`tile tile-btn ${on ? 'on' : ''}`} aria-pressed={on}
+                  title={filter ? t.showOnly(label) : t.showAll} onClick={() => setOutcome(on ? '' : filter)}>
+                  {content}
                 </button>
-              ),
-            )}
+              );
+            })}
           </div>
+          <p className="hint">{t.compared(day ? 1 : range)}</p>
 
           <div className="charts">
             <section className="card stack chart-wide">
               <h2>{t.chatsPerDay}</h2>
-              <p className="legend"><i className="dot pip" /> {t.legendPip} <i className="dot person" /> {t.legendPerson}</p>
-              <div className="bars" role="img" aria-label={stats.chatsPerDay.map((d) => t.daysAria(d.date, d.count, d.handed)).join(', ') || t.noChats}>
-                {stats.chatsPerDay.map((d) => (
-                  <button key={d.date} type="button" className={`bar-col ${day === d.date ? 'on' : ''}`} aria-pressed={day === d.date}
-                    aria-label={t.dayAria(d.date, d.count, d.handed)}
-                    title={t.dayTitle(d.date, d.count, d.handed)} onClick={() => setDay(day === d.date ? null : d.date)}>
-                    <span className="bar-stack" style={{ height: `${(d.count / maxDay) * 100}%` }}>
-                      <span className="bar person" style={{ flexGrow: d.handed }} />
-                      <span className="bar" style={{ flexGrow: d.count - d.handed }} />
-                    </span>
-                    <small>{d.date.slice(5)}</small>
-                  </button>
-                ))}
-                {stats.chatsPerDay.length === 0 && <p className="hint">{t.noChatsRange}</p>}
-              </div>
+              <p className="legend"><i className="dot" /> {t.legendPip} <i className="dot person" /> {t.legendPerson}</p>
+              <DayChart days={stats.chatsPerDay} picked={day} onPick={(date) => setDay(day === date ? null : date)} />
             </section>
 
             <section className="card stack">
@@ -197,11 +210,17 @@ export function Analytics() {
             </section>
 
             <section className="card stack chart-wide">
+              <h2>{t.topQuestions}</h2>
+              <p className="hint">{t.topQuestionsHint}</p>
+              <HBars label={t.topQuestions} items={stats.topQuestions.map((q) => ({ label: q.question, value: q.chats }))} />
+            </section>
+
+            <section className="card stack chart-wide">
               <h2>{t.topSections}</h2>
               <HBars label={t.guideSections} items={stats.topSections.map((s) => ({ label: (lang === 'zh' && ZH_TITLES.get(s.url.split('#')[1] ?? '')) || s.title, value: s.count, href: s.url }))} />
             </section>
           </div>
-        </>
+        </div>
       )}
     </div>
   );

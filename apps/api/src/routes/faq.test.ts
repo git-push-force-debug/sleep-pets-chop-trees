@@ -91,6 +91,19 @@ describe('FAQ', () => {
     expect(await all.website()).toEqual(['When is the next update?']);
   });
 
+  it('fills in a blank draft on the next search, but leaves one the team wrote alone', async () => {
+    const all = setup({ groups: [group([1], { existing_faq: 'F1', section_id: '[section:rebirth]' }), group([2], { existing_faq: 'F2' })] });
+    await addChats(all, ['How do I rebirth?', 'How do I get Wood?']);
+    await all.store.createFaq({ question: 'How do I rebirth?', answer: '', status: 'draft', created_by: null });
+    await all.store.createFaq({ question: 'How do I get Wood?', answer: 'Written by the team.', status: 'draft', created_by: null });
+    expect((await all.call('POST', '/admin/faq/find')).json()).toMatchObject({ added: 1 });
+    expect(all.generate.mock.calls[0]![1][0]!.parts[0]!.text).toContain('F1. How do I rebirth? (needs an answer)\nF2. How do I get Wood?');
+    expect(all.faq).toMatchObject([
+      { status: 'draft', answer: 'Open Rebirth.', answer_zh: '打开转生。', source_url: '/guide/player-guide#rebirth' },
+      { status: 'draft', answer: 'Written by the team.' },
+    ]);
+  });
+
   it('does not bring a deleted draft back, and only refreshes the counts of known answers', async () => {
     const all = setup({ groups: [group([1], { existing_faq: 'F1' }), group([2], { existing_faq: 'F2' })] });
     await addChats(all, ['How do I rebirth?', 'How can I rebirth', 'How do I get Wood?', 'How do I get Wood fast?']);

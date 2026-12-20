@@ -17,7 +17,7 @@ export function DayChart({ days, picked, onPick }: { days: Day[]; picked: string
   const { t, locale } = useLang();
   const lines = numberLines(Math.max(0, ...days.map((d) => d.count)));
   const top = lines.at(-1)!;
-  const labelEvery = Math.ceil(days.length / 5);
+  const labelEvery = Math.ceil(days.length / 4); // more dates would overlap on a phone
   const format = (date: string, options: Intl.DateTimeFormatOptions) => new Date(`${date}T00:00:00`).toLocaleDateString(locale, options);
   const tip = shown === null ? undefined : days[shown];
 

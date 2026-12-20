@@ -23,9 +23,7 @@ export VITE_SUPABASE_PUBLISHABLE_KEY="$(env_value SUPABASE_PUBLISHABLE_KEY)"
 export VITE_CHATWOOT_ACCOUNT_ID="$(env_value CHATWOOT_ACCOUNT_ID)"
 export VITE_API_URL="$API" VITE_SITE_URL="$SITE"
 
-echo "→ web";   npm run -s build -w apps/web   && cp apps/web/vercel.json apps/web/dist/   && deploy_dir apps/web/dist sleep-pets-chop-trees
-echo "→ admin"; npm run -s build -w apps/admin && cp apps/admin/vercel.json apps/admin/dist/ && deploy_dir apps/admin/dist sleep-pets-chop-trees-admin
-
+# The API goes first, because a new website or admin page may need something the old API does not have.
 echo "→ api"
 rm -rf .deploy && mkdir -p .deploy/api
 npx esbuild apps/api/src/vercel.ts --bundle --platform=node --format=esm --target=node20 --outfile=.deploy/api/index.mjs \
@@ -43,6 +41,9 @@ if [[ "${1:-}" == "--env" ]]; then
   echo "  server env vars set: ${#SERVER_VARS[@]}"
 fi
 deploy_dir .deploy sleep-pets-chop-trees-api
+
+echo "→ web";   npm run -s build -w apps/web   && cp apps/web/vercel.json apps/web/dist/   && deploy_dir apps/web/dist sleep-pets-chop-trees
+echo "→ admin"; npm run -s build -w apps/admin && cp apps/admin/vercel.json apps/admin/dist/ && deploy_dir apps/admin/dist sleep-pets-chop-trees-admin
 
 # Build output makes later test runs slow to collect; it is regenerated on every deploy.
 rm -rf apps/web/dist apps/admin/dist
